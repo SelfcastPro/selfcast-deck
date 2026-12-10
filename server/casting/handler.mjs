@@ -22,6 +22,7 @@ import {
   view,
   prepare,
   instruction,
+  saveTalentSelection,
 } from "./domain.mjs";
 
 export function createHandler({
@@ -70,6 +71,7 @@ export function createHandler({
         "execution",
         "prepare",
         "instruction",
+        "selection",
       ];
       if (mutationActions.includes(action) && req.method !== "POST")
         return reply(405, { error: "This action requires POST." });
@@ -334,6 +336,7 @@ export function createHandler({
         });
       }
       const operations = {
+        selection: saveTalentSelection,
         prepare,
         instruction,
         ingest,

@@ -211,6 +211,51 @@ describe("Private admin API", () => {
     expect((await get("state", token)).status).toBe(200);
     expect((await post("decision", {}, token)).status).toBe(403);
   });
+  it("saves selections only through a personal same-origin session", async () => {
+    const token = { Authorization: "Bearer " + env.CASTING_WORKER_TOKEN };
+    const cookie = {
+      Cookie: "casting_session=" + issueSession(env.CASTING_ADMIN_EMAIL, env),
+    };
+    await post(
+      "ingest",
+      {
+        productions: [
+          {
+            id: "P1",
+            title: "Test",
+            stage: "draft",
+            candidates: [{ talentId: "T1", name: "Test" }],
+          },
+        ],
+      },
+      token,
+    );
+    const state = await (await get("state", token)).json();
+    const body = {
+      productionId: "P1",
+      talentIds: ["T1"],
+      expectedVersion: 0,
+      expectedCandidateHash: state.selectionCandidateHashes.P1,
+    };
+    expect((await post("selection", body, token)).status).toBe(403);
+    expect((await get("selection", cookie)).status).toBe(405);
+    expect(
+      (
+        await post("selection", body, {
+          ...cookie,
+          Origin: "https://other.example.test",
+        })
+      ).status,
+    ).toBe(403);
+    expect((await post("selection", body, cookie)).status).toBe(200);
+    expect(
+      (await (await get("state", token)).json()).productions[0]
+        .workspaceSelection.talentIds,
+    ).toEqual(["T1"]);
+    expect(
+      (await post("selection", { ...body, talentIds: [] }, cookie)).status,
+    ).toBe(409);
+  });
   it("persists rate limiting and never exposes the failure data", async () => {
     for (let i = 0; i < 5; i++)
       expect(

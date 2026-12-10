@@ -60,6 +60,7 @@ async function workspace(extraTalentDraft = false, customize = () => {}) {
         body: "A concise verified biography.",
       },
     },
+    selectionCandidateHashes: { P1: "candidatehash" },
     instructions: [],
   };
   if (extraTalentDraft)
@@ -88,7 +89,22 @@ async function workspace(extraTalentDraft = false, customize = () => {}) {
           createdAt: "2026-12-10T18:00:00Z",
         });
     }
-    return { ok: true, json: async () => state };
+    if (url.includes("action=selection")) {
+      const body = JSON.parse(options.body),
+        p = state.productions.find((p) => p.id === body.productionId);
+      p.workspaceSelection = {
+        talentIds: body.talentIds,
+        version: (p.workspaceSelection?.version || 0) + 1,
+      };
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          result: { selection: p.workspaceSelection, emailDraftsUpdated: [] },
+        }),
+      };
+    }
+    return { ok: true, json: async () => structuredClone(state) };
   };
   dom.window.setInterval = () => 0;
   dom.window.HTMLDialogElement.prototype.showModal = function () {
@@ -257,8 +273,9 @@ describe("Finding castings and leaving notes", () => {
     d.querySelector("#edit-recipients").value = "internal@example.test";
     d.querySelector("#edit-subject").value = "My unsaved subject";
     d.querySelector("#edit-body").value = "My unsaved message";
-    d.querySelector('[data-selection-id="T1"]').checked = false;
-    d.querySelector('[data-selection-id="T2"]').checked = true;
+    expect(
+      d.querySelector('.selection-shortcut [data-tab="talents"]'),
+    ).not.toBeNull();
     d.querySelector("#decision-note").value =
       "Please check the message before I save it";
     d.querySelector("#decision-note").dispatchEvent(
@@ -273,8 +290,9 @@ describe("Finding castings and leaving notes", () => {
     );
     expect(d.querySelector("#edit-subject").value).toBe("My unsaved subject");
     expect(d.querySelector("#edit-body").value).toBe("My unsaved message");
-    expect(d.querySelector('[data-selection-id="T1"]').checked).toBe(false);
-    expect(d.querySelector('[data-selection-id="T2"]').checked).toBe(true);
+    expect(
+      d.querySelector('.selection-shortcut [data-tab="talents"]'),
+    ).not.toBeNull();
     expect(d.querySelector("#decision-note").value).toBe("");
     dom.window.close();
   });
@@ -459,6 +477,129 @@ describe("Direct access to the matching Selfcast role", () => {
       new dom.window.Event("input", { bubbles: true }),
     );
     expect(d.querySelector('[data-open="P1"]')).not.toBeNull();
+    dom.window.close();
+  });
+});
+
+describe("Consistent talent selection", () => {
+  it.each(["research_review", "customer_email"])(
+    "selects and persists photo cards on a %s casting",
+    async (type) => {
+      const dom = await workspace(false, (s) => {
+        s.requests[0].type = type;
+        s.requests[0].payload.talentIds = ["T1", "T2"];
+      });
+      const d = dom.window.document;
+      d.querySelector('[data-open="P1"]').click();
+      d.querySelector('[data-tab="decision"]').click();
+      d.querySelector('.selection-shortcut [data-tab="talents"]').click();
+      expect(d.querySelectorAll(".candidate-select input")).toHaveLength(2);
+      d.querySelector('[data-casting-talent-id="T2"]').click();
+      expect(
+        d.querySelector(".talent-selection-toolbar").textContent,
+      ).toContain("1 of 2 selected");
+      d.querySelector('[data-tab="overview"]').click();
+      d.querySelector('[data-tab="talents"]').click();
+      expect(d.querySelector('[data-casting-talent-id="T2"]').checked).toBe(
+        false,
+      );
+      d.querySelector("[data-save-talent-selection]").click();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(dom.calls).toHaveLength(1);
+      expect(dom.calls[0].url).toContain("action=selection");
+      expect(dom.calls[0].body).toEqual({
+        productionId: "P1",
+        talentIds: ["T1"],
+        expectedVersion: 0,
+        expectedCandidateHash: "candidatehash",
+      });
+      expect(
+        d.querySelector(".talent-selection-toolbar").textContent,
+      ).toContain("Your saved selection");
+      d.querySelector("[data-clear-talents]").click();
+      d.querySelector("[data-reset-talents]").click();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(d.querySelector('[data-casting-talent-id="T1"]').checked).toBe(
+        true,
+      );
+      expect(d.querySelector('[data-casting-talent-id="T2"]').checked).toBe(
+        false,
+      );
+      d.querySelector("[data-clear-talents]").click();
+      d.querySelector("[data-save-talent-selection]").click();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(dom.calls[1].body).toMatchObject({
+        talentIds: [],
+        expectedVersion: 1,
+      });
+      d.querySelector('[data-tab="overview"]').click();
+      d.querySelector('[data-tab="talents"]').click();
+      expect(
+        d.querySelectorAll(".candidate-select input:checked"),
+      ).toHaveLength(0);
+      dom.window.close();
+    },
+  );
+});
+
+describe("Latest casting choices and client mail details", () => {
+  it("loads the latest saved selection and candidate pool when resetting an open casting", async () => {
+    let fixture;
+    const dom = await workspace(false, (s) => {
+        fixture = s;
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="talents"]').click();
+    d.querySelector("[data-clear-talents]").click();
+    fixture.productions[0].workspaceSelection = {
+      talentIds: ["T2"],
+      version: 5,
+    };
+    fixture.selectionCandidateHashes.P1 = "newpool";
+    d.querySelector("[data-reset-talents]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(d.querySelector('[data-casting-talent-id="T2"]').checked).toBe(true);
+    expect(d.querySelector('[data-casting-talent-id="T1"]').checked).toBe(
+      false,
+    );
+    d.querySelector("[data-save-talent-selection]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dom.calls[0].body).toMatchObject({
+      talentIds: ["T2"],
+      expectedVersion: 5,
+      expectedCandidateHash: "newpool",
+    });
+    dom.window.close();
+  });
+  it("saves the customer name and role link as a reviewable email revision", async () => {
+    const oldLink = "https://producer.selfcast.com/production/P1/role/ROLE1",
+      newLink = "https://producer.selfcast.com/production/P1/role/ROLE2";
+    const dom = await workspace(false, (s) => {
+        s.requests[0].payload.customerShareLink = oldLink;
+        s.requests[0].payload.shareLinkVerifiedAt = "previous verification";
+        s.requests[0].payload.emailPresentation = {
+          version: 1,
+          title: "Casting",
+          opening: "Our selection.",
+          closing: "Selfcast",
+          talents: [],
+        };
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    d.querySelector("[data-edit]").click();
+    d.querySelector("#email-recipient-name").value = "Riley";
+    d.querySelector("#email-role-link").value = newLink;
+    d.querySelector("[data-save-edit]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dom.calls[0].url).toContain("action=revise");
+    expect(dom.calls[0].body.payload).toMatchObject({
+      customerShareLink: newLink,
+      shareLinkVerifiedAt: null,
+      emailPresentation: { recipientName: "Riley", roleUrl: newLink },
+    });
     dom.window.close();
   });
 });

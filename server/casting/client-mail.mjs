@@ -9,6 +9,7 @@ export const escapeHtml = (x) =>
       ],
   );
 const profilePath = /^\/talent\/[a-zA-Z0-9-]+$/;
+const rolePath = /^\/production\/[a-zA-Z0-9-]+\/role\/[a-zA-Z0-9-]+$/;
 const materialPath =
   /^\/production\/[a-zA-Z0-9-]+\/role\/[a-zA-Z0-9-]+\/candidate\/[a-zA-Z0-9-]+$/;
 export function clientUrl(value, kind) {
@@ -20,7 +21,12 @@ export function clientUrl(value, kind) {
       !u.password &&
       !u.search &&
       !u.hash &&
-      (kind === "profile" ? profilePath : materialPath).test(u.pathname)
+      (kind === "profile"
+        ? profilePath
+        : kind === "role"
+          ? rolePath
+          : materialPath
+      ).test(u.pathname)
       ? u.href
       : null;
   } catch {
@@ -45,6 +51,11 @@ function validate(model) {
     typeof model.closing !== "string" ||
     model.opening.length > 10000 ||
     model.closing.length > 10000 ||
+    (model.recipientName !== undefined &&
+      (typeof model.recipientName !== "string" ||
+        model.recipientName.length > 150 ||
+        /[\r\n]/.test(model.recipientName))) ||
+    (model.roleUrl && !clientUrl(model.roleUrl, "role")) ||
     !Array.isArray(model.talents) ||
     !model.talents.length ||
     model.talents.length > 40
@@ -80,8 +91,12 @@ function validate(model) {
 }
 export function composeClientMail(model) {
   validate(model);
+  const opening = model.recipientName?.trim()
+    ? `Hi ${model.recipientName.trim()},\n\n${model.opening.replace(/^(?:Hi|Hello|Dear)\s+[^,\n]{1,160},[ \t]*(?:\n+)?/i, "")}`
+    : model.opening;
+  const roleLink = model.roleUrl ? clientUrl(model.roleUrl, "role") : null;
   const text = [
-    model.opening,
+    opening,
     ...model.talents.map((c) =>
       [
         c.name + (c.location ? " — " + c.location : ""),
@@ -97,6 +112,7 @@ export function composeClientMail(model) {
         .filter(Boolean)
         .join("\n"),
     ),
+    ...(roleLink ? ["View role and all talents: " + roleLink] : []),
     model.closing,
   ]
     .filter(Boolean)
@@ -122,7 +138,7 @@ export function composeClientMail(model) {
     rows.push(
       `<tr>${cards[i]}${cards[i + 1] || (model.talents.length === 1 ? "" : '<td width="50%"></td>')}</tr>`,
     );
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(model.title)} · Selfcast</title><style>@media only screen and (max-width:600px){.mail-container{width:100%!important}.talent-column{display:block!important;width:auto!important;padding:0 0 28px!important}.mail-padding{padding:24px!important}}</style></head><body style="margin:0;padding:0;background:#f2f5ef;font-family:Arial,Helvetica,sans-serif;color:#26382d"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2f5ef"><tr><td align="center" style="padding:28px 12px"><table role="presentation" class="mail-container" width="640" cellspacing="0" cellpadding="0" style="width:640px;max-width:100%;background:#fff;border:1px solid #e1e6df;border-radius:12px"><tr><td class="mail-padding" style="padding:34px 36px 26px"><a href="https://selfcast.com/" target="_blank" rel="noopener noreferrer"><img src="cid:selfcast-logo-v1" alt="Selfcast" width="190" height="34" style="display:block;width:190px;height:auto;border:0"></a><p style="margin:30px 0 9px;color:#788778;font-size:10px;letter-spacing:2px">TALENT SELECTION</p><h1 style="margin:0 0 24px;font-size:27px;line-height:1.2;letter-spacing:-.7px;color:#1e3028">${escapeHtml(model.title)}</h1><div style="font-size:14px">${paras(model.opening)}</div></td></tr><tr><td class="mail-padding" style="padding:0 24px">${`<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${rows.join("")}</table>`}</td></tr><tr><td class="mail-padding" style="padding:0 36px 24px;font-size:13px">${paras(model.closing)}</td></tr><tr><td style="padding:20px 36px;background:#edf2e8;border-radius:0 0 12px 12px;font-size:11px;color:#64775f"><a href="https://selfcast.com/" target="_blank" rel="noopener noreferrer" style="color:#304b36;text-decoration:none">Selfcast · Casting Made Easy · selfcast.com</a></td></tr></table></td></tr></table></body></html>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(model.title)} · Selfcast</title><style>@media only screen and (max-width:600px){.mail-container{width:100%!important}.talent-column{display:block!important;width:auto!important;padding:0 0 28px!important}.mail-padding{padding:24px!important}}</style></head><body style="margin:0;padding:0;background:#f2f5ef;font-family:Arial,Helvetica,sans-serif;color:#26382d"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2f5ef"><tr><td align="center" style="padding:28px 12px"><table role="presentation" class="mail-container" width="640" cellspacing="0" cellpadding="0" style="width:640px;max-width:100%;background:#fff;border:1px solid #e1e6df;border-radius:12px"><tr><td class="mail-padding" style="padding:34px 36px 26px"><a href="https://selfcast.com/" target="_blank" rel="noopener noreferrer"><img src="cid:selfcast-logo-v1" alt="Selfcast" width="190" height="34" style="display:block;width:190px;height:auto;border:0"></a><p style="margin:30px 0 9px;color:#788778;font-size:10px;letter-spacing:2px">TALENT SELECTION</p><h1 style="margin:0 0 24px;font-size:27px;line-height:1.2;letter-spacing:-.7px;color:#1e3028">${escapeHtml(model.title)}</h1><div style="font-size:14px">${paras(opening)}</div></td></tr><tr><td class="mail-padding" style="padding:0 24px">${`<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${rows.join("")}</table>`}</td></tr><tr><td class="mail-padding" style="padding:0 36px 24px;font-size:13px">${roleLink ? `<div style="margin:0 0 24px;padding:18px;background:#edf2e8;border-radius:8px"><p style="margin:0 0 6px;font-size:12px;color:#617166">Explore the full casting</p>${link(roleLink, "View role &amp; all talents")}</div>` : ""}${paras(model.closing)}</td></tr><tr><td style="padding:20px 36px;background:#edf2e8;border-radius:0 0 12px 12px;font-size:11px;color:#64775f"><a href="https://selfcast.com/" target="_blank" rel="noopener noreferrer" style="color:#304b36;text-decoration:none">Selfcast · Casting Made Easy · selfcast.com</a></td></tr></table></td></tr></table></body></html>`;
   return {
     text,
     html,
@@ -144,6 +160,18 @@ export function clientMailBlockers(payload, production) {
     const m = payload.emailPresentation,
       composed = composeClientMail(m),
       blocks = [];
+    if (!m.recipientName?.trim())
+      blocks.push(
+        "Add the client’s name for the email greeting before approval.",
+      );
+    if (
+      !m.roleUrl ||
+      m.roleUrl !== payload.customerShareLink ||
+      !payload.roleIds?.includes(new URL(m.roleUrl).pathname.split("/").at(-1))
+    )
+      blocks.push(
+        "Add the actual client role link for this casting before approval.",
+      );
     if (
       composed.text !== payload.body ||
       composed.html !== payload.emailHtml ||
