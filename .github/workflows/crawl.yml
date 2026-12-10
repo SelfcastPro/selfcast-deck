@@ -1,42 +1,12 @@
-name: Crawl jobs
+name: Archived Casting Radar crawler
 
+# Retired at Maria's request. No scheduled runs; manual runs are always skipped.
 on:
-  schedule:
-    - cron: "0 * * * *"   # kør hver time
-  workflow_dispatch:       # mulighed for at starte manuelt
+  workflow_dispatch:
 
 jobs:
-  crawl:
+  archived:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
-      - name: Prepare repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-                   git fetch origin main
-          git reset --hard origin/main
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 18
-
-      - name: Install dependencies
-        run: |
-          if [ -f package.json ]; then
-            npm install
-          fi
-
-      - name: Run crawler
-        run: node scripts/crawl.mjs
-        env:
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-
-      - name: Commit & push results
-        run: |
-          git add radar/jobs/live/jobs.json
-          git commit -m "data(jobs): update jobs.json" || echo "No changes"
-          git push
+      - run: echo "Casting Radar is retired. No API calls are made."

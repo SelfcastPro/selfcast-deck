@@ -1,117 +1,49 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Selfcast — Tools</title>
-<meta name="color-scheme" content="dark light">
-<style>
-  :root{--bg:#0b0b0b;--card:#141414;--fg:#f5f5f5;--muted:#b3b3b3;--line:#222;--accent:#e51c23}
-  *{box-sizing:border-box}
-  html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial}
-  .wrap{min-height:100%;display:grid;place-items:center;padding:24px}
-  .stack{width:min(720px,92vw);display:grid;gap:16px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:22px}
-  .row{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px}
-  .brand{display:flex;align-items:center;gap:12px}
-  .mark{width:38px;height:38px;border-radius:10px;background:var(--accent);display:grid;place-items:center;font-weight:900}
-  .word{line-height:1}
-  .word .t{letter-spacing:.18em;font-weight:900}
-  .word .s{font-size:12px;opacity:.8;font-weight:700;letter-spacing:.06em}
-  h1{margin:0 0 8px;font-size:28px;font-weight:900}
-  h2{margin:0 0 6px;font-size:20px;font-weight:800}
-  p{margin:0;color:var(--muted)}
-  ul{margin:8px 0 0 18px;color:var(--muted)}
-  .btns{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
-  .btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);border:none;color:#fff;
-       padding:12px 18px;border-radius:12px;cursor:pointer;font-weight:700;text-decoration:none}
-  .btn.secondary{background:#2a2a2a;color:#fff;border:1px solid #333}
-  .right{margin-left:auto}
-</style>
-</head>
-<body>
-  <div class="wrap">
-    <div class="stack">
-      <!-- Box 1: Production Role Builder -->
-      <div class="card">
-        <div class="row">
-          <div class="brand">
-            <div class="mark">S</div>
-            <div class="word">
-              <div class="t">SELFCAST</div>
-              <div class="s">CASTING MADE EASY</div>
-            </div>
-          </div>
-          <div>
-            <a id="auth-btn" class="btn secondary" href="/login/">Log in</a>
-          </div>
-        </div>
-
-        <h1>Production Role Builder</h1>
-        <p>Create and share production roles. The <strong>builder</strong> requires login.
-           Any <strong>read-only presentation</strong> link can be viewed without login.</p>
-
-        <div class="btns">
-          <a class="btn" href="/deckroles/">Open Builder</a>
-          <a class="btn secondary" href="/view/">Open Presentation (read-only)</a>
-        </div>
-      </div>
-
-      <!-- Box 2: Talent Presentation Builder -->
-      <div class="card">
-        <h2>Talent Presentation Builder</h2>
-        <p>Generate client-ready presentations from one or more <strong>talent links or IDs</strong>.
-           Paste links, auto-load data, select the talents to include, and export as PDF or share a live link from the builder.</p>
-        <ul>
-          <li>Requires login (team only)</li>
-          <li>Shows one primary image per talent (click through for full profile)</li>
-          <li>Links to requested photos/videos on the talent profile</li>
-        </ul>
-        <div class="btns">
-          <a class="btn" href="/talentdeck/">Open Talent Builder</a>
-        </div>
-      </div>
-
-      <!-- Box 3: Casting Radar -->
-      <div class="card">
-        <h2>Casting Radar</h2>
-        <p>Discover new casting calls published online. Search and filter by country, language, or source. Updated automatically.</p>
-        <div class="btns">
-          <a class="btn" href="/radar/jobs/">Open Casting Radar</a>
-        </div>
-      </div>
-
-      <!-- Box 4: Instagram TalentScout -->
-      <div class="card">
-        <h2>Instagram TalentScout</h2>
-        <p>Browse the most recent Instagram profiles collected via the webhook buffer.  
-           Filter, search, and manage outreach directly from the board.</p>
-        <ul>
-          <li>Profiles are updated automatically via Apify + Ingest</li>
-          <li>Use filters to find photographers, models, actors, etc.</li>
-          <li>Prepare outreach to selected talents</li>
-        </ul>
-        <div class="btns">
-          <a class="btn" href="/talentscout/" rel="noopener noreferrer">Open TalentScout Board</a>
-        </div>
-      </div>
-
-    </div>
-  </div>
-
-<script>
-  // Toggle "Log in" / "Log out" based on cookie from /api/login
-  function hasAuth(){
-    return document.cookie.split(';').some(c => c.trim().startsWith('sc_auth=ok'));
-  }
-  const ab = document.getElementById('auth-btn');
-  if (hasAuth()){
-    ab.textContent = 'Log out';
-    ab.href = '/api/logout';
-  } else {
-    ab.textContent = 'Log in';
-    ab.href = '/login/';
-  }
-</script>
-</body>
+<html lang="da">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <title>Selfcast Pro</title>
+    <link rel="icon" href="/admin/casting/mark.svg" type="image/svg+xml" />
+    <style>
+      :root { color-scheme: dark; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0c0d0e; color: #f6f5f2; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100svh; }
+      .workspace { width: min(940px, 100%); margin: 0 auto; padding: 64px 32px 80px; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 48px; }
+      .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+      .brand img { width: 40px; height: 40px; }
+      .brand h1 { margin: 0; font-size: 15px; letter-spacing: .16em; font-weight: 850; }
+      .brand h1 span { color: #a7aaa8; font-weight: 450; letter-spacing: .08em; }
+      .auth { color: #d3d5d3; font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid #343737; padding: 10px 17px; border-radius: 999px; }
+      .auth:hover { border-color: #838b84; color: white; }
+      nav { display: grid; grid-template-columns: 1fr; gap: 14px; }
+      .module { display: flex; align-items: center; gap: 20px; min-height: 134px; padding: 28px; border: 1px solid #2b2e2e; border-radius: 18px; background: #141717; color: inherit; text-decoration: none; transition: background .18s, border-color .18s, transform .18s; }
+      .module::after { content: "↗"; margin-left: auto; font-size: 22px; font-weight: 400; color: #737d78; }
+      .module h2 { margin: 0; font-size: clamp(17px, 2.2vw, 21px); font-weight: 620; line-height: 1.35; letter-spacing: -.025em; }
+      .module:hover { background: #1b211e; border-color: #647a69; transform: translateY(-2px); }
+      .module.primary { background: #dce8d9; color: #17271e; border-color: #dce8d9; }
+      .module.primary::after { color: #425f49; }
+      .module.primary:hover { background: #e6f0e2; border-color: #e6f0e2; }
+      a:focus-visible { outline: 3px solid #e92733; outline-offset: 5px; }
+      @media (max-width: 600px) { .workspace { padding: 32px 20px 48px; } header { padding-bottom: 30px; } nav { grid-template-columns: 1fr; gap: 11px; } .module { min-height: 98px; padding: 24px; } .brand h1 { font-size: 13px; } }
+      @media (prefers-reduced-motion: reduce) { .module { transition: none; } .module:hover { transform: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="workspace">
+      <header>
+        <a class="brand" href="/" aria-label="Selfcast Pro forside">
+          <img src="/admin/casting/mark.svg" alt="" />
+          <h1>SELFCAST <span>PRO</span></h1>
+        </a>
+        <a class="auth" href="/admin/casting/">Log ind</a>
+      </header>
+      <nav aria-label="Selfcast Pro moduler">
+        <a class="module primary" href="/admin/casting/"><h2>Casting Admin</h2></a>
+      </nav>
+    </main>
+  </body>
 </html>
