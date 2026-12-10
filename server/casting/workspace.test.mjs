@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
 const root = new URL("../../admin/casting/", import.meta.url);
-async function workspace(extraTalentDraft = false) {
+async function workspace(extraTalentDraft = false, customize = () => {}) {
   const dom = new JSDOM(readFileSync(new URL("index.html", root), "utf8"), {
     url: "https://example.test/admin/casting/",
     runScripts: "outside-only",
@@ -73,7 +73,23 @@ async function workspace(extraTalentDraft = false) {
       payload: {},
       blockers: [],
     });
-  dom.window.fetch = async () => ({ ok: true, json: async () => state });
+  customize(state);
+  dom.calls = [];
+  dom.window.fetch = async (url, options) => {
+    if (options?.body) {
+      const body = JSON.parse(options.body);
+      dom.calls.push({ url, body });
+      if (url.includes("action=instruction"))
+        state.instructions.push({
+          ...body,
+          id: "note1",
+          actor: "Maria",
+          status: "new",
+          createdAt: "2026-12-10T18:00:00Z",
+        });
+    }
+    return { ok: true, json: async () => state };
+  };
   dom.window.setInterval = () => 0;
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -153,6 +169,97 @@ describe("Private client preview", () => {
     d.querySelector("[data-edit]").click();
     expect(d.querySelector("#edit-body").value).toBe("Original outbound text");
     expect(d.querySelector("#edit-subject").value).toBe("Original subject");
+    dom.window.close();
+  });
+});
+
+describe("Finding castings and leaving notes", () => {
+  it("searches original and translated briefs, brands, notes and archived cases from any view", async () => {
+    const dom = await workspace(false, (state) => {
+        state.productions[0].brief = "Reklame med Æblebrand i København";
+        state.translations["Reklame med Æblebrand i København"] =
+          "Commercial for Applebrand in Copenhagen";
+        state.productions.push({
+          id: "P2",
+          title: "Archived production",
+          stage: "archived",
+          brief: "Brooks running campaign",
+          contact: { person: "Producer Example" },
+        });
+        state.instructions.push({
+          id: "N1",
+          productionId: "P2",
+          body: "Client wants a trail runner",
+          reply: "New dates being prepared",
+        });
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-view="pending"]').click();
+    const search = (value) => {
+      d.querySelector("#search").value = value;
+      d.querySelector("#search").dispatchEvent(
+        new dom.window.Event("input", { bubbles: true }),
+      );
+    };
+    search("applebrand copenhagen");
+    expect(d.querySelectorAll("[data-open]").length).toBe(1);
+    expect(d.querySelector('[data-open="P1"]')).not.toBeNull();
+    search("aeblebrand kobenhavn");
+    expect(d.querySelector('[data-open="P1"]')).not.toBeNull();
+    search("BROOKS trail");
+    expect(d.querySelector('[data-open="P2"]')).not.toBeNull();
+    expect(d.querySelector("#result-count").textContent).toContain(
+      "including archived",
+    );
+    search("new dates producer");
+    expect(d.querySelector('[data-open="P2"]')).not.toBeNull();
+    search("no-such-brand");
+    expect(d.querySelector("#empty").textContent).toContain("No matches");
+    d.querySelector("#clear-search").click();
+    expect(d.querySelector('[data-open="P1"]')).not.toBeNull();
+    expect(d.querySelector('[data-open="P2"]')).toBeNull();
+    dom.window.close();
+  });
+  it("sends a note directly from a blocked approval without recording a decision", async () => {
+    const dom = await workspace(false, (state) => {
+        state.requests[0].blockers = ["Contact needs verification"];
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    const note = d.querySelector("#decision-note");
+    note.value = "Please prepare a test email for my review.";
+    note.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    expect(d.querySelector('[data-decision="approve"]').disabled).toBe(true);
+    d.querySelector('[data-instruction-source="decision"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(dom.calls).toHaveLength(1);
+    expect(dom.calls[0].url).toContain("action=instruction");
+    expect(dom.calls[0].body).toMatchObject({
+      productionId: "P1",
+      contextRequestId: "R1",
+      contextExpectedRevision: 1,
+      body: "Please prepare a test email for my review.",
+    });
+    expect(d.querySelector(".instruction-list").textContent).toContain(
+      "Waiting for Codex",
+    );
+    expect(d.querySelector(".instruction-list").textContent).toContain(
+      "Please prepare a test email",
+    );
+    dom.window.close();
+  });
+  it("preserves a note when switching away from the approval", async () => {
+    const dom = await workspace(),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    const note = d.querySelector("#decision-note");
+    note.value = "Keep this unsent note";
+    note.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    d.querySelector('[data-tab="presentation"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    expect(d.querySelector("#decision-note").value).toBe(
+      "Keep this unsent note",
+    );
     dom.window.close();
   });
 });
