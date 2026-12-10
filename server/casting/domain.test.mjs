@@ -12,6 +12,8 @@ import {
   executeTransition,
   approvalBlockers,
   view,
+  prepare,
+  instruction,
 } from "./domain.mjs";
 const worker = { role: "worker", name: "Codex" },
   admin = { role: "admin", name: "maria@example.test" };
@@ -44,6 +46,161 @@ describe("Casting approval lifecycle", () => {
   afterEach(async () => {
     await store.close();
     rmSync(folder, { recursive: true, force: true });
+  });
+  it("keeps private English display preparation separate from approved outbound content", async () => {
+    const r = await setup();
+    await tx((s) => decide(s, decision(r), admin));
+    await tx((s) =>
+      prepare(
+        s,
+        {
+          translations: [
+            {
+              source: "Test production",
+              english: "Test production in English",
+            },
+            { source: "The exact review.", english: "English display text." },
+          ],
+        },
+        worker,
+      ),
+    );
+    const state = await store.read();
+    expect(view(state, "sqlite").translations["Test production"]).toBe(
+      "Test production in English",
+    );
+    expect(state.productions.P1.title).toBe("Test production");
+    expect(state.requests.R1.payload.body).toBe("The exact review.");
+    expect(state.requests.R1.approval.contentHash).toBe(r.contentHash);
+    await expect(
+      tx((s) =>
+        prepare(
+          s,
+          {
+            translations: [
+              { source: "The exact review.", english: "Changed to 500 EUR" },
+            ],
+          },
+          worker,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "invalid_translation" });
+    await expect(
+      tx((s) => prepare(s, { translations: [] }, admin)),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+  it("rejects a stale worker translation revision after Maria edits the message", async () => {
+    const r = await setup();
+    await tx((s) =>
+      revise(s, { ...decision(r), payload: { body: "Maria’s edit" } }, admin),
+    );
+    await expect(
+      tx((s) =>
+        submit(
+          s,
+          {
+            ...packet,
+            expectedRevision: r.revision,
+            expectedHash: r.contentHash,
+            payload: { body: "English revision" },
+          },
+          worker,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "stale_revision" });
+    expect((await store.read()).requests.R1.payload.body).toBe("Maria’s edit");
+  });
+  it("persists a client-email report as an instruction while keeping the production active and booking unconfirmed", async () => {
+    await setup();
+    const n = await tx((s) =>
+      instruction(
+        s,
+        {
+          productionId: "P1",
+          body: "I have already emailed the client.",
+          clientEmailReportedSent: true,
+        },
+        admin,
+      ),
+    );
+    await tx((s) =>
+      instruction(
+        s,
+        {
+          operation: "acknowledge",
+          productionId: "P1",
+          id: n.id,
+          reply: "Keep it active and await the client’s choice.",
+        },
+        worker,
+      ),
+    );
+    await tx((s) => ingest(s, { productions: [project] }, worker));
+    await store.close();
+    store = await createStore({ filename: path });
+    const state = await store.read();
+    expect(state.productions.P1.stage).toBe("draft");
+    expect(state.progress.P1).toMatchObject({
+      clientContact: "reported_sent",
+      booking: "unconfirmed",
+    });
+    expect(state.instructions[n.id]).toMatchObject({
+      status: "acknowledged",
+      source: "admin_workspace",
+    });
+    expect(state.requests.R1.status).toBe("pending");
+    const clientRequest = { ...state.requests.R1, type: "customer_email" };
+    expect(
+      approvalBlockers(
+        clientRequest,
+        state.productions.P1,
+        state.progress.P1,
+      ).join(" "),
+    ).toContain("already reported sent");
+    await expect(
+      tx((s) =>
+        instruction(
+          s,
+          {
+            operation: "acknowledge",
+            productionId: "P1",
+            id: n.id,
+            reply: "again",
+          },
+          worker,
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it("does not infer delivery from the wording of a note and attributes imported chat instructions", async () => {
+    await setup();
+    await tx((s) =>
+      instruction(
+        s,
+        { productionId: "P1", body: "Do not send an email" },
+        admin,
+      ),
+    );
+    expect((await store.read()).progress).toBeUndefined();
+    await expect(
+      tx((s) =>
+        instruction(s, { productionId: "P1", body: "A worker note" }, worker),
+      ),
+    ).rejects.toMatchObject({ code: "source_required" });
+    const n = await tx((s) =>
+      instruction(
+        s,
+        {
+          id: "chat-note-1",
+          productionId: "P1",
+          body: "Maria reports a client update",
+          source: "user_chat",
+        },
+        worker,
+      ),
+    );
+    expect(n.reportedBy).toBe("Maria via Codex chat");
+    expect(n.actor).toBe("Codex");
   });
   it("persists imported productions and history after reopening the database", async () => {
     await setup();
@@ -145,8 +302,10 @@ describe("Casting approval lifecycle", () => {
         talentIds: ["talent"],
       },
     };
-    expect(approvalBlockers(r, project).join(" ")).toContain("kundelink");
-    expect(approvalBlockers(r, project).join(" ")).toContain("talentudvalg");
+    expect(approvalBlockers(r, project).join(" ")).toContain("client link");
+    expect(approvalBlockers(r, project).join(" ")).toContain(
+      "talent selection",
+    );
   });
   it("preserves contact-not flags and rolls back an invalid import", async () => {
     await tx((s) =>
@@ -293,10 +452,10 @@ describe("Casting approval lifecycle", () => {
     r.payload.body += " " + b.profile_url;
     expect(
       approvalBlockers(r, { ...project, candidates: [a, b] }).join(" "),
-    ).toContain("ikke længere");
+    ).toContain("no longer");
     r.payload.customerShareLink =
       "https://producer.selfcast.com/admin/production/prod/role/role";
-    expect(approvalBlockers(r, project).join(" ")).toContain("adminlink");
+    expect(approvalBlockers(r, project).join(" ")).toContain("admin link");
   });
   it("keeps external execution disabled even after a valid human approval", async () => {
     await setup();

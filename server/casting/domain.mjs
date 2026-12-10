@@ -55,17 +55,17 @@ const own = (o, k) => Object.hasOwn(o, k);
 const item = (state, id) =>
   own(state.requests, id)
     ? state.requests[id]
-    : fail("not_found", "Sagen findes ikke.", 404);
+    : fail("not_found", "Packet not found.", 404);
 
 export function ingest(state, body, actor) {
   if (actor.role !== "worker")
-    fail("forbidden", "Kun den tilsluttede arbejdskø kan importere.", 403);
+    fail("forbidden", "Only the connected worker queue can import.", 403);
   if (!Array.isArray(body.productions) || body.productions.length > 100)
-    fail("invalid_import", "Forvent højst 100 produktioner pr. import.");
+    fail("invalid_import", "Import at most 100 productions per batch.");
   const events = [];
   if (body.media) {
     if (!Array.isArray(body.media) || body.media.length > 20)
-      fail("invalid_media", "For mange billeder i én import.");
+      fail("invalid_media", "Too many images in one import.");
     state.media ||= {};
     for (const m of body.media) {
       if (
@@ -75,10 +75,10 @@ export function ingest(state, body, actor) {
         m.base64.length > 1400000 ||
         !/^[a-zA-Z0-9+/=]+$/.test(m.base64)
       )
-        fail("invalid_media", "Ugyldigt beskyttet billede.");
+        fail("invalid_media", "Invalid protected image.");
       const bytes = Buffer.from(m.base64, "base64");
       if (createHash("sha256").update(bytes).digest("hex") !== m.id)
-        fail("invalid_media", "Billedets indhold matcher ikke dets id.");
+        fail("invalid_media", "Image content does not match its ID.");
       state.media[m.id] = { contentType: m.contentType, base64: m.base64 };
     }
   }
@@ -89,25 +89,22 @@ export function ingest(state, body, actor) {
       !p.title.trim() ||
       p.title.length > 300
     )
-      fail(
-        "invalid_production",
-        "Produktionen mangler et stabilt id og en titel.",
-      );
+      fail("invalid_production", "Production requires a stable ID and title.");
     if (!["research", "draft", "live", "archived", "unknown"].includes(p.stage))
-      fail("invalid_stage", "Ukendt produktionsstatus.");
+      fail("invalid_stage", "Unknown production status.");
     if (
       p.stage === "live" &&
       (!p.liveEvidence?.verifiedAt || !p.liveEvidence?.source)
     )
       fail(
         "live_evidence_required",
-        "Live kræver en konkret kilde og verificeringstid.",
+        "Live status requires a specific source and verification time.",
       );
     const prior = own(state.productions, p.id) ? state.productions[p.id] : null;
     if (prior?.doNotContact && p.doNotContact !== true)
       fail(
         "protected_contact_flag",
-        "En kontakt ikke-markering må ikke fjernes ved import.",
+        "A do-not-contact flag cannot be removed by import.",
         409,
       );
     // Unknown imported state must not overwrite an established live/archive state.
@@ -153,8 +150,8 @@ export function ingest(state, body, actor) {
 function saveRequest(state, body, actor) {
   const { productionId, type, payload, title } = body;
   if (!own(state.productions, productionId))
-    fail("production_missing", "Produktionen findes ikke.");
-  if (!ACTIONS.includes(type)) fail("invalid_action", "Ukendt handling.");
+    fail("production_missing", "Production not found.");
+  if (!ACTIONS.includes(type)) fail("invalid_action", "Unknown action.");
   if (
     typeof title !== "string" ||
     !title.trim() ||
@@ -163,23 +160,33 @@ function saveRequest(state, body, actor) {
     typeof payload !== "object" ||
     Array.isArray(payload)
   )
-    fail("invalid_payload", "Den konkrete beslutningspakke mangler.");
+    fail("invalid_payload", "The specific review packet is missing.");
   if (JSON.stringify(payload).length > 400000)
-    fail("payload_too_large", "Beslutningspakken er for stor.");
+    fail("payload_too_large", "The review packet is too large.");
   if (body.dueAt && !Number.isFinite(Date.parse(body.dueAt)))
-    fail("invalid_date", "Fristen er ikke en gyldig dato.");
+    fail("invalid_date", "The deadline is not a valid date.");
   if (body.expiresAt && !Number.isFinite(Date.parse(body.expiresAt)))
-    fail("invalid_date", "Udløbstidspunkt er ikke en gyldig dato.");
+    fail("invalid_date", "The expiry time is not a valid date.");
   const id = body.id || randomUUID();
-  if (!validId(id)) fail("invalid_id", "Ugyldigt sags-id.");
+  if (!validId(id)) fail("invalid_id", "Invalid packet ID.");
   const previous = own(state.requests, id) ? state.requests[id] : null;
+  if (
+    body.expectedRevision !== undefined &&
+    (previous?.revision !== body.expectedRevision ||
+      previous?.contentHash !== body.expectedHash)
+  )
+    fail(
+      "stale_revision",
+      "This packet has changed. Load the latest revision first.",
+      409,
+    );
   if (
     previous &&
     (previous.productionId !== productionId || previous.type !== type)
   )
     fail(
       "identity_conflict",
-      "Et sags-id kan ikke genbruges til en anden handling.",
+      "A packet ID cannot be reused for a different action.",
       409,
     );
   const contentHash = fingerprint({
@@ -206,7 +213,7 @@ function saveRequest(state, body, actor) {
   )
     fail(
       "already_executed",
-      "Opret en ny sag til en ny handling; historikken må ikke overskrives.",
+      "Create a new packet for a new action; history cannot be overwritten.",
       409,
     );
   const next = {
@@ -244,18 +251,22 @@ function saveRequest(state, body, actor) {
 }
 export function submit(state, body, actor) {
   if (actor.role !== "worker")
-    fail("forbidden", "Kun Codex-køen kan aflevere beslutningspakker.", 403);
+    fail("forbidden", "Only the Codex queue can submit review packets.", 403);
   return saveRequest(state, body, actor);
 }
 export function revise(state, body, actor) {
   if (actor.role !== "admin")
-    fail("forbidden", "Redigering kræver personligt login.", 403);
+    fail("forbidden", "Editing requires a personal login.", 403);
   const previous = item(state, body.id);
   if (
     previous.revision !== body.expectedRevision ||
     previous.contentHash !== body.expectedHash
   )
-    fail("stale_revision", "Sagen er ændret. Genåbn den før redigering.", 409);
+    fail(
+      "stale_revision",
+      "The packet has changed. Reopen it before editing.",
+      409,
+    );
   if (
     !["pending", "approved", "rejected", "changes_requested"].includes(
       previous.status,
@@ -263,27 +274,27 @@ export function revise(state, body, actor) {
   )
     fail(
       "already_executed",
-      "Sagen er under udførelse og må ikke redigeres.",
+      "The packet is being executed and cannot be edited.",
       409,
     );
   return saveRequest(state, { ...previous, payload: body.payload }, actor);
 }
 export function archive(state, body, actor) {
   if (actor.role !== "admin")
-    fail("forbidden", "Arkivering kræver personligt login.", 403);
+    fail("forbidden", "Archiving requires a personal login.", 403);
   if (!own(state.productions, body.id))
-    fail("not_found", "Produktionen findes ikke.", 404);
+    fail("not_found", "Production not found.", 404);
   const p = state.productions[body.id];
   if (p.importedAt !== body.expectedImportedAt)
-    fail("stale_revision", "Produktionen er opdateret. Genåbn den først.", 409);
+    fail("stale_revision", "The production has changed. Reopen it first.", 409);
   if (body.restore) {
     if (!p.internalArchive)
-      fail("not_archived", "Produktionen er ikke arkiveret i admin.", 409);
+      fail("not_archived", "The production is not archived in admin.", 409);
     p.stage = p.internalArchive.previousStage || "unknown";
     delete p.internalArchive;
   } else {
     if (p.stage === "archived")
-      fail("already_archived", "Produktionen er allerede i arkiv.", 409);
+      fail("already_archived", "The production is already archived.", 409);
     p.internalArchive = {
       at: new Date().toISOString(),
       actor: actor.name,
@@ -304,12 +315,17 @@ export function archive(state, body, actor) {
   };
 }
 
-export function approvalBlockers(request, production) {
+export function approvalBlockers(request, production, progress) {
   const p = request.payload,
     blocks = [];
   if (request.expiresAt && Date.parse(request.expiresAt) < Date.now())
+    blocks.push("This review packet has expired. Request an updated version.");
+  if (
+    request.type === "customer_email" &&
+    progress?.clientContact === "reported_sent"
+  )
     blocks.push(
-      "Denne beslutningspakke er udløbet. Bed om en opdateret version.",
+      "A client email is already reported sent. Review the correspondence before preparing further client contact.",
     );
   if (EXTERNAL.has(request.type)) {
     if (Array.isArray(p.readinessBlockers))
@@ -317,19 +333,19 @@ export function approvalBlockers(request, production) {
         ...p.readinessBlockers.filter((x) => typeof x === "string" && x.trim()),
       );
     if (production.doNotContact)
-      blocks.push("Produktionen er markeret kontakt ikke.");
+      blocks.push("The production is marked do not contact.");
     if (request.type.endsWith("email") || request.type === "talent_message") {
       if (
         !Array.isArray(p.recipients) ||
         !p.recipients.length ||
         p.recipients.some((x) => typeof x !== "string" || !x.trim())
       )
-        blocks.push("De konkrete modtagere mangler.");
+        blocks.push("The specific recipients are missing.");
       if (
         !p.body?.trim() ||
         (request.type.endsWith("email") && !p.subject?.trim())
       )
-        blocks.push("Den præcise besked og emnelinje mangler.");
+        blocks.push("The exact message and subject line are missing.");
     }
     if (
       request.type.endsWith("email") &&
@@ -338,7 +354,7 @@ export function approvalBlockers(request, production) {
         (x) => typeof x !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x),
       )
     )
-      blocks.push("Mailpakken kræver de konkrete, gyldige mailadresser.");
+      blocks.push("The email packet requires specific, valid email addresses.");
     if (
       [
         "publish_role",
@@ -357,7 +373,7 @@ export function approvalBlockers(request, production) {
         !p.accountOwnershipVerified
       )
         blocks.push(
-          "Verificeret Selfcast-konto og konkrete rolle-id’er mangler.",
+          "A verified Selfcast account and specific role IDs are missing.",
         );
     }
     if (
@@ -370,13 +386,13 @@ export function approvalBlockers(request, production) {
       ].includes(request.type) &&
       (!Array.isArray(p.talentIds) || !p.talentIds.length)
     )
-      blocks.push("De konkrete talent-id’er mangler.");
+      blocks.push("The specific talent IDs are missing.");
     if (
       ["talent_invitation", "candidate_status"].includes(request.type) &&
       (!p.notificationText?.trim() || !p.notificationChannelVerifiedAt)
     )
       blocks.push(
-        "Den automatisk udløste meddelelse og sendevej er ikke verificeret.",
+        "The automatically triggered message and sending route are not verified.",
       );
     if (request.type === "customer_email") {
       if (
@@ -385,10 +401,10 @@ export function approvalBlockers(request, production) {
         !p.customerContactVerifiedAt
       )
         blocks.push(
-          "Kontrolleret kundekontakt og fungerende kundelink mangler.",
+          "A verified client contact and working client link are missing.",
         );
       if (!Array.isArray(p.selection) || !p.selection.length)
-        blocks.push("Det endelige talentudvalg mangler.");
+        blocks.push("The final talent selection is missing.");
       else {
         const selected = new Set(p.selection.map((c) => c.talentId));
         if (
@@ -398,7 +414,7 @@ export function approvalBlockers(request, production) {
           )
         )
           blocks.push(
-            "Mailen skal indeholde de faktiske profillinks til hele det valgte udvalg.",
+            "The email must contain the actual profile links for the entire selection.",
           );
         if (
           (production.candidates || []).some(
@@ -408,15 +424,13 @@ export function approvalBlockers(request, production) {
           )
         )
           blocks.push(
-            "Mailteksten indeholder en profil, som ikke længere er i det valgte udvalg. Ret teksten før godkendelse.",
+            "The email contains a profile no longer included in the selection. Update it before approval.",
           );
         if (
           selected.size !== p.talentIds?.length ||
           [...selected].some((id) => !p.talentIds.includes(id))
         )
-          blocks.push(
-            "Talent-id’erne skal svare præcist til det viste udvalg.",
-          );
+          blocks.push("Talent IDs must match the displayed selection exactly.");
       }
       try {
         const url = new URL(p.customerShareLink);
@@ -426,21 +440,21 @@ export function approvalBlockers(request, production) {
           !/^\/production\/[^/]+\/role\/[^/]+$/.test(url.pathname)
         )
           blocks.push(
-            "Kundelinket må ikke være et adminlink eller et ukendt delingssted.",
+            "The client link cannot be an admin link or an unknown sharing destination.",
           );
       } catch {
-        blocks.push("Et gyldigt, kontrolleret kundelink mangler.");
+        blocks.push("A valid, verified client link is missing.");
       }
     }
     if (request.type === "close_role" && !p.decisionBasis?.trim())
-      blocks.push("Det faktiske beslutningsgrundlag mangler.");
+      blocks.push("The actual basis for the decision is missing.");
   }
   return blocks;
 }
 
 export function decide(state, body, actor) {
   if (actor.role !== "admin")
-    fail("forbidden", "Godkendelse kræver Marias personlige login.", 403);
+    fail("forbidden", "Approval requires Maria’s personal login.", 403);
   const request = item(state, body.id);
   if (
     request.revision !== body.expectedRevision ||
@@ -448,20 +462,21 @@ export function decide(state, body, actor) {
   )
     fail(
       "stale_revision",
-      "Sagen er ændret. Åbn den seneste version før din beslutning.",
+      "The packet has changed. Open the latest version before deciding.",
       409,
     );
   if (request.status !== "pending")
     fail(
       "already_decided",
-      "Sagen har allerede en beslutning eller er under udførelse.",
+      "The packet already has a decision or is being executed.",
       409,
     );
   if (!["approve", "reject", "changes"].includes(body.decision))
-    fail("invalid_decision", "Ukendt beslutning.");
+    fail("invalid_decision", "Unknown decision.");
   const blockers = approvalBlockers(
     request,
     state.productions[request.productionId],
+    state.progress?.[request.productionId],
   );
   if (body.decision === "approve" && blockers.length)
     fail("approval_blocked", blockers.join(" "), 422);
@@ -469,7 +484,7 @@ export function decide(state, body, actor) {
     .trim()
     .slice(0, 5000);
   if (body.decision === "changes" && !note)
-    fail("note_required", "Skriv kort, hvad der skal ændres.");
+    fail("note_required", "Briefly describe the requested changes.");
   request.status = {
     approve: "approved",
     reject: "rejected",
@@ -512,28 +527,32 @@ export function executeTransition(
   executionEnabled = false,
 ) {
   if (actor.role !== "worker")
-    fail("forbidden", "Kun udførelseskøen kan registrere kvitteringer.", 403);
+    fail("forbidden", "Only the execution queue can record receipts.", 403);
   const r = item(state, body.id);
   if (body.revision !== r.revision || body.contentHash !== r.contentHash)
     fail(
       "stale_revision",
-      "Udførelsen matcher ikke den godkendte revision.",
+      "Execution does not match the approved revision.",
       409,
     );
   if (body.operation === "claim") {
     if (EXTERNAL.has(r.type) && !executionEnabled)
       fail(
         "execution_not_connected",
-        "Ekstern udførelse er ikke tilsluttet. Godkendelsen er gemt.",
+        "External execution is not connected. Approval has been saved.",
         503,
       );
     if (r.status !== "approved" || r.approval?.contentHash !== r.contentHash)
       fail(
         "not_approved",
-        "Denne revision er ikke godkendt eller er allerede taget.",
+        "This revision is not approved or has already been claimed.",
         409,
       );
-    const blocks = approvalBlockers(r, state.productions[r.productionId]);
+    const blocks = approvalBlockers(
+      r,
+      state.productions[r.productionId],
+      state.progress?.[r.productionId],
+    );
     if (blocks.length) fail("approval_blocked", blocks.join(" "), 422);
     r.status = "running";
     r.execution = {
@@ -543,29 +562,33 @@ export function executeTransition(
     };
   } else {
     if (!r.execution || body.claimId !== r.execution.claimId)
-      fail("invalid_claim", "Kvitteringen tilhører ikke denne udførelse.", 409);
+      fail(
+        "invalid_claim",
+        "The receipt does not belong to this execution.",
+        409,
+      );
     if (["sent", "completed", "delivery_unknown"].includes(r.status)) {
       if (r.execution.receiptId === body.receiptId && r.status === body.outcome)
         return { result: r, events: [] };
       fail(
         "receipt_conflict",
-        "En tidligere kvittering må ikke overskrives.",
+        "An existing receipt cannot be overwritten.",
         409,
       );
     }
     if (r.status !== "running")
-      fail("not_running", "Handlingen er ikke under udførelse.", 409);
+      fail("not_running", "The action is not being executed.", 409);
     if (
       !["sent", "completed", "failed", "delivery_unknown"].includes(
         body.outcome,
       )
     )
-      fail("invalid_outcome", "Ugyldig udfaldsstatus.");
+      fail("invalid_outcome", "Invalid outcome status.");
     if (
       ["sent", "completed"].includes(body.outcome) &&
       !String(body.receiptId || "").trim()
     )
-      fail("receipt_required", "Faktisk udførelse kræver en kvittering.");
+      fail("receipt_required", "Actual execution requires a receipt.");
     if (
       EXTERNAL.has(r.type) &&
       body.outcome === "completed" &&
@@ -573,7 +596,7 @@ export function executeTransition(
     )
       fail(
         "invalid_outcome",
-        "Mailafsendelse skal have status sendt og kanalens kvittering.",
+        "Email delivery requires sent status and the channel receipt.",
       );
     r.status = body.outcome;
     r.execution = {
@@ -599,15 +622,198 @@ export function view(state, storeKind) {
   const productions = Object.values(state.productions);
   const requests = Object.values(state.requests).map((r) => ({
     ...r,
-    blockers: approvalBlockers(r, state.productions[r.productionId]),
+    blockers: approvalBlockers(
+      r,
+      state.productions[r.productionId],
+      state.progress?.[r.productionId],
+    ),
   }));
   return {
     version: state.version,
     productions,
     requests,
     sync: state.sync,
+    translations: state.translations || {},
+    profileIntros: state.profileIntros || {},
+    instructions: Object.values(state.instructions || {}),
+    progress: state.progress || {},
     serverTime: new Date().toISOString(),
     storage: storeKind,
     executionConnected: process.env.CASTING_ALLOW_EXECUTION === "true",
+  };
+}
+
+// Private display translations never change source records or approved outbound text.
+export function prepare(state, body, actor) {
+  if (actor.role !== "worker")
+    fail("forbidden", "Only the Codex queue can prepare translations.", 403);
+  const entries = body.translations || [];
+  const intros = body.profileIntros || [];
+  if (
+    !Array.isArray(entries) ||
+    entries.length > 1500 ||
+    !Array.isArray(intros) ||
+    intros.length > 100
+  )
+    fail("invalid_translation", "Preparation batch is too large.");
+  const anchors = (s) =>
+    s.match(/https?:\/\/[^\s<>\[\]]+|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\d+/g) ||
+    [];
+  const known = new Set();
+  const scan = (x) => {
+    if (typeof x === "string") known.add(x);
+    else if (Array.isArray(x)) x.forEach(scan);
+    else if (x && typeof x === "object") Object.values(x).forEach(scan);
+  };
+  scan(state.productions);
+  scan(state.requests);
+  scan(state.sync);
+  const candidates = Object.values(state.productions).flatMap(
+    (p) => p.candidates || [],
+  );
+  const changes = [],
+    profileChanges = [];
+  state.translations ||= {};
+  state.profileIntros ||= {};
+  for (const { source, english } of entries) {
+    if (
+      typeof source !== "string" ||
+      typeof english !== "string" ||
+      !source.trim() ||
+      !english.trim() ||
+      source.length > 10000 ||
+      english.length > 12000 ||
+      !known.has(source) ||
+      JSON.stringify(anchors(source)) !== JSON.stringify(anchors(english))
+    )
+      fail(
+        "invalid_translation",
+        "A translation must match current source text and preserve numbers, email addresses and URLs.",
+      );
+    if (["__proto__", "constructor", "prototype"].includes(source))
+      fail("invalid_translation", "Invalid source text.");
+    if (state.translations[source] !== english) {
+      state.translations[source] = english;
+      changes.push({ source, english });
+    }
+  }
+  for (const intro of intros) {
+    const c = candidates.find((c) => c.talentId === intro.talentId);
+    if (
+      !c ||
+      c.profile_url !== intro.profileUrl ||
+      typeof intro.body !== "string" ||
+      !intro.body.trim() ||
+      intro.body.length > 1200
+    )
+      fail(
+        "invalid_profile",
+        "A client introduction requires an existing candidate and matching profile URL.",
+      );
+    const next = { body: intro.body, profileUrl: intro.profileUrl };
+    if (
+      fingerprint(state.profileIntros[c.talentId] || null) !== fingerprint(next)
+    ) {
+      state.profileIntros[c.talentId] = next;
+      profileChanges.push({ talentId: c.talentId, ...next });
+    }
+  }
+  return {
+    result: {
+      translated: changes.length,
+      introductions: profileChanges.length,
+    },
+    events:
+      changes.length || profileChanges.length
+        ? [
+            event(actor, "english_prepared", "*workspace", {
+              translations: changes,
+              profileIntros: profileChanges,
+            }),
+          ]
+        : [],
+  };
+}
+
+export function instruction(state, body, actor) {
+  if (!["admin", "worker"].includes(actor.role))
+    fail("forbidden", "Workspace access required.", 403);
+  if (!own(state.productions, body.productionId))
+    fail("not_found", "Production not found.", 404);
+  state.instructions ||= {};
+  if (body.operation === "acknowledge") {
+    if (actor.role !== "worker")
+      fail("forbidden", "Only Codex can acknowledge an instruction.", 403);
+    const note = state.instructions[body.id];
+    if (!note || note.productionId !== body.productionId)
+      fail("not_found", "Instruction not found.", 404);
+    if (note.status !== "new")
+      fail(
+        "already_acknowledged",
+        "This instruction has already been acknowledged.",
+        409,
+      );
+    if (
+      typeof body.reply !== "string" ||
+      !body.reply.trim() ||
+      body.reply.length > 5000
+    )
+      fail("reply_required", "Write a concrete response.");
+    note.status = "acknowledged";
+    note.reply = body.reply.trim();
+    note.acknowledgedAt = new Date().toISOString();
+    note.acknowledgedBy = actor.name;
+    return {
+      result: note,
+      events: [
+        event(actor, "instruction_acknowledged", body.productionId, {
+          ...note,
+        }),
+      ],
+    };
+  }
+  const text = String(body.body || "").trim();
+  if (!text || text.length > 5000)
+    fail("invalid_instruction", "Write a message of 1–5000 characters.");
+  if (actor.role === "worker" && body.source !== "user_chat")
+    fail(
+      "source_required",
+      "Worker notes must identify their source as the user chat.",
+    );
+  const id = body.id || randomUUID();
+  if (!validId(id)) fail("invalid_id", "Invalid instruction ID.");
+  if (own(state.instructions, id)) {
+    const prior = state.instructions[id];
+    if (prior.productionId === body.productionId && prior.body === text)
+      return { result: prior, events: [] };
+    fail("identity_conflict", "An instruction ID cannot be reused.", 409);
+  }
+  const note = {
+    id,
+    productionId: body.productionId,
+    body: text,
+    status: "new",
+    createdAt: new Date().toISOString(),
+    actor: actor.name,
+    source: actor.role === "admin" ? "admin_workspace" : "user_chat",
+    reportedBy: actor.role === "worker" ? "Maria via Codex chat" : actor.name,
+  };
+  if (body.clientEmailReportedSent === true) {
+    note.clientEmailReportedSent = true;
+    state.progress ||= {};
+    state.progress[body.productionId] = {
+      ...(state.progress[body.productionId] || {}),
+      clientContact: "reported_sent",
+      booking: state.progress[body.productionId]?.booking || "unconfirmed",
+      nextStep: "Awaiting client selection",
+      reportedAt: note.createdAt,
+      reportedBy: note.reportedBy,
+    };
+  }
+  state.instructions[id] = note;
+  // A note or a reported email must never archive a production, book talent or execute an action.
+  return {
+    result: note,
+    events: [event(actor, "instruction_added", body.productionId, { ...note })],
   };
 }

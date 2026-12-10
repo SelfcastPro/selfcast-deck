@@ -43,9 +43,19 @@ For hosted use configure `CASTING_ADMIN_URL` and `CASTING_WORKER_TOKEN` in the w
 
 Workers can import or submit requests but cannot approve. Personal sessions can approve/reject/request changes, edit as a new revision and archive locally. External requests require the exact account, role/talent IDs, recipients and content; customer mails additionally require verified contact/share-link evidence. Missing automatic-notification text blocks invitation/status approval. Imported source material cannot expand worker permissions.
 
+## English workspace, client preview and case instructions
+
+All new working briefs and customer-facing drafts should be prepared in English. Keep original source quotations and historical authorisations intact. `POST prepare` is worker-only and stores a private exact-source translation dictionary plus short, fact-checked client introductions bound to existing talent/profile IDs. It does not alter approved outbound bodies, subjects, source facts or permissions. Private production data and translations must never be committed to this public repository. Changed outbound wording requires `submit` with `expectedRevision` and `expectedHash`, creating a new pending revision.
+
+The Client preview tab shows only the current proposed client-email selection, full-frame portraits and prepared English introductions. It excludes internal status, gaps and assessment notes. This is an authenticated preview, not a public share link. Actual client access to profile/media links and permission to share must still be verified before sending.
+
+`POST instruction` records Maria's case message. A personal session writes with `source: admin_workspace`; a worker importing an explicit instruction from Maria's chat must use `source: user_chat`, which remains attributed to the worker and identified as a chat report. Workers acknowledge with `operation: acknowledge`, the instruction ID and a concrete `reply`. New instructions, replies and separate contact/booking progress are returned by `GET state` and preserved across production imports. They are tasks for the next connected worker read; they do not automatically start an AI turn.
+
+Checking “I have already sent the client email” records reported contact with `booking: unconfirmed`. The production stays in its current stage and awaits the client's choice. A report is not a delivery receipt, booking, approval, role closure or archival. Existing client-email actions are blocked while a prior client email is reported sent, to prevent duplicate initial outreach. A separately reviewed follow-up is a separate action. Archive remains an explicit personal action.
+
 ## Execution contract
 
-`GET /api/casting-admin?action=state` returns the workspace and requests. `POST` actions: `ingest`, `submit`, `revise`, `decision`, `archive`, `execution`. The API returns private/no-store responses and checks human mutations against the canonical origin.
+`GET /api/casting-admin?action=state` returns the workspace and requests. `POST` actions: `ingest`, `submit`, `revise`, `decision`, `archive`, `execution`, `prepare`, `instruction`. The API returns private/no-store responses and checks human mutations against the canonical origin.
 
 A decision supplies `id`, `expectedRevision`, `expectedHash`, `decision` (`approve`, `reject`, `changes`) and optional `note`. Changes require a note. Editing creates a fresh pending revision and invalidates the previous approval.
 
