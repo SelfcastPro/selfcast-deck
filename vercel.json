@@ -1,9 +1,13 @@
 {
   "redirects": [
-    { "source": "/deckroles/:path*", "destination": "/", "permanent": false },
-    { "source": "/talentdeck/:path*", "destination": "/", "permanent": false },
-    { "source": "/radar/:path*", "destination": "/", "permanent": false },
-    { "source": "/talentscout/:path*", "destination": "/", "permanent": false }
+    { "source": "/deckroles", "destination": "/", "permanent": false },
+    { "source": "/deckroles/(.*)", "destination": "/", "permanent": false },
+    { "source": "/talentdeck", "destination": "/", "permanent": false },
+    { "source": "/talentdeck/(.*)", "destination": "/", "permanent": false },
+    { "source": "/radar", "destination": "/", "permanent": false },
+    { "source": "/radar/(.*)", "destination": "/", "permanent": false },
+    { "source": "/talentscout", "destination": "/", "permanent": false },
+    { "source": "/talentscout/(.*)", "destination": "/", "permanent": false }
   ],
   "headers": [
     {
