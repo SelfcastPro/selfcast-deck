@@ -33,8 +33,8 @@
       <div class="login-panel">
         <form id="login-form">
           <span class="eyebrow">VELKOMMEN TILBAGE</span>
-          <h2>Åbn dit arbejdsbord</h2>
-          <p>Dit personlige overblik venter på dig.</p>
+          <h2 id="login-title">Åbn dit arbejdsbord</h2>
+          <p id="login-description">Dit personlige overblik venter på dig.</p>
           <label
             >Mail<input
               name="email"
@@ -49,6 +49,11 @@
               autocomplete="current-password"
               required
               placeholder="Din adgangskode" /></label
+          ><label id="confirm-password-label" hidden
+            >Gentag adgangskode<input
+              name="confirmation"
+              type="password"
+              autocomplete="new-password" /></label
           ><button class="button primary" type="submit">
             Log ind <span aria-hidden="true">↗</span>
           </button>

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createStore } from "./store.mjs";
 import { createHandler } from "./handler.mjs";
 import { hashPassword, issueSession } from "./auth.mjs";
+import { createHash } from "node:crypto";
 let store, server, origin, env, folder;
 beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), "casting-http-"));
@@ -22,6 +23,140 @@ beforeEach(async () => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   origin = "http://127.0.0.1:" + server.address().port;
   env.CASTING_ORIGIN = origin;
+});
+describe("One-time personal owner setup", () => {
+  const setupToken = "one-time-owner-link-with-independent-strong-entropy";
+  const password = "owner-selected-password-123";
+  const enableSetup = () => {
+    delete env.CASTING_ADMIN_PASSWORD_HASH;
+    env.CASTING_SETUP_TOKEN_HASH = createHash("sha256")
+      .update(setupToken)
+      .digest("hex");
+    env.CASTING_SETUP_EXPIRES_AT = new Date(Date.now() + 3600000).toISOString();
+  };
+  const packet = () => ({
+    email: env.CASTING_ADMIN_EMAIL,
+    password,
+    setupToken,
+  });
+  it("rejects invalid keys, worker credentials and cross-origin attempts", async () => {
+    enableSetup();
+    expect((await get("initialize")).status).toBe(405);
+    expect(
+      (await post("initialize", { ...packet(), setupToken: "wrong" })).status,
+    ).toBe(401);
+    expect(
+      (
+        await post("initialize", packet(), {
+          Authorization: "Bearer " + env.CASTING_WORKER_TOKEN,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await post("initialize", packet(), {
+          Origin: "https://other.example.test",
+        })
+      ).status,
+    ).toBe(403);
+    expect((await store.read()).personalAdmin).toBeUndefined();
+  });
+  it("checks expiry, the exact owner email and password length", async () => {
+    enableSetup();
+    expect(
+      (await post("initialize", { ...packet(), email: "other@example.test" }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await post("initialize", { ...packet(), password: "short" })).status,
+    ).toBe(400);
+    env.CASTING_SETUP_EXPIRES_AT = new Date(Date.now() - 1000).toISOString();
+    expect((await post("initialize", packet())).status).toBe(410);
+    expect((await store.read()).personalAdmin).toBeUndefined();
+  });
+  it("initializes once under simultaneous requests and never leaks auth material", async () => {
+    enableSetup();
+    const responses = await Promise.all([
+      post("initialize", packet()),
+      post("initialize", packet()),
+    ]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(
+      responses.find((r) => r.status === 200).headers.get("set-cookie"),
+    ).toContain("HttpOnly");
+    const snapshot = await store.read();
+    expect(snapshot.personalAdmin.passwordHash).not.toContain(password);
+    expect(
+      (await store.history("*auth")).filter(
+        (e) => e.kind === "admin_initialized",
+      ),
+    ).toHaveLength(1);
+    const response = await get("state", {
+      Authorization: "Bearer " + env.CASTING_WORKER_TOKEN,
+    });
+    const output = JSON.stringify(await response.json());
+    for (const secret of [
+      "personalAdmin",
+      "passwordHash",
+      password,
+      setupToken,
+      snapshot.personalAdmin.passwordHash,
+    ])
+      expect(output).not.toContain(secret);
+  });
+  it("keeps the owner's login after database reopening and link expiry; import cannot reset it", async () => {
+    enableSetup();
+    expect((await post("initialize", packet())).status).toBe(200);
+    await post(
+      "ingest",
+      {
+        productions: [],
+        personalAdmin: {
+          email: "attacker",
+          passwordHash: hashPassword("attacker"),
+        },
+      },
+      { Authorization: "Bearer " + env.CASTING_WORKER_TOKEN },
+    );
+    expect(
+      (
+        await post("initialize", {
+          ...packet(),
+          password: "different-password-123",
+        })
+      ).status,
+    ).toBe(409);
+    await store.close();
+    store = await createStore({ filename: join(folder, "db.sqlite") });
+    env.CASTING_SETUP_EXPIRES_AT = new Date(Date.now() - 1000).toISOString();
+    expect(
+      (
+        await post("login", {
+          email: env.CASTING_ADMIN_EMAIL,
+          password: "different-password-123",
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (await post("login", { email: env.CASTING_ADMIN_EMAIL, password }))
+        .status,
+    ).toBe(200);
+  });
+  it("cannot replace an existing environment-configured password", async () => {
+    env.CASTING_SETUP_TOKEN_HASH = createHash("sha256")
+      .update(setupToken)
+      .digest("hex");
+    env.CASTING_SETUP_EXPIRES_AT = new Date(Date.now() + 3600000).toISOString();
+    expect((await post("initialize", packet())).status).toBe(401);
+    expect(
+      (
+        await post("login", {
+          email: env.CASTING_ADMIN_EMAIL,
+          password: "test-password",
+        })
+      ).status,
+    ).toBe(200);
+  });
 });
 afterEach(async () => {
   server.closeAllConnections();

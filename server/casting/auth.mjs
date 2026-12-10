@@ -33,7 +33,8 @@ export function safeEqual(a, b) {
 export function authConfigured(env = process.env) {
   return Boolean(
     env.CASTING_ADMIN_EMAIL &&
-    env.CASTING_ADMIN_PASSWORD_HASH &&
+    (env.CASTING_ADMIN_PASSWORD_HASH ||
+      env.CASTING_SETUP_TOKEN_HASH?.length === 64) &&
     env.CASTING_SESSION_SECRET?.length >= 32,
   );
 }

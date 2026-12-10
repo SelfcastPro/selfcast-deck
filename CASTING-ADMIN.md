@@ -23,6 +23,8 @@ Configure the environment variables in `.env.casting.example`. `CASTING_DATABASE
 
 Set a personal admin email and a salted scrypt password hash, and independent random session/worker secrets of at least 32 characters. Keep secrets in the hosting environment, not Git or the browser. `CASTING_ORIGIN` is the canonical HTTPS origin. The old `sc_auth` cookie does not grant access to this module.
 
+Alternatively, omit the password hash and set `CASTING_SETUP_TOKEN_HASH` to the SHA-256 digest of an independent random owner key, plus `CASTING_SETUP_EXPIRES_AT` to its expiry. Open `/admin/casting/#setup=<owner-key>` only in the owner's browser. The form removes the key from the address bar and lets the owner choose the password themselves. The server verifies the exact configured email, origin, key and expiry, then stores only the salted password hash in the private database and issues an HttpOnly session. A transaction makes initialization single-use even under concurrent requests. The setup route never resets an existing owner. Worker-authenticated requests cannot initialize the owner, and neither credentials nor setup keys are included in workspace views or audit payloads. Normal login continues after the one-time link expires. Do not copy the setup key into worker configuration or public handoff files.
+
 The existing application has a separate legacy mail endpoint. This module does not use it, and its deployment/authentication must be reviewed separately before any external execution adapter is enabled. `CASTING_ALLOW_EXECUTION` remains false by default. No mail or platform mutations are implemented or automatically dispatched by this workspace.
 
 ## Codex connection
