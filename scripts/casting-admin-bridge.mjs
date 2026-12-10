@@ -7,10 +7,17 @@ if (existsSync(".env.casting.local"))
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
   }
 const [action = "state", filename] = process.argv.slice(2);
-const supported = ["state", "ingest", "submit", "execution"];
+const supported = [
+  "state",
+  "ingest",
+  "submit",
+  "execution",
+  "prepare",
+  "instruction",
+];
 if (!supported.includes(action))
   throw new Error(
-    "Use state, ingest, submit or execution. This bridge cannot approve requests.",
+    "Use state, ingest, submit, execution, prepare or instruction. This bridge cannot approve requests.",
   );
 const origin = process.env.CASTING_ADMIN_URL || process.env.CASTING_ORIGIN;
 if (!origin || !process.env.CASTING_WORKER_TOKEN)

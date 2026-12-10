@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="da">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -18,12 +18,9 @@
           >
         </div>
         <div>
-          <span class="eyebrow">DIT CASTINGARBEJDE. SAMLET.</span>
-          <h1>Plads til de<br />gode beslutninger.</h1>
-          <p>
-            Produktioner, talenter og næste handling.<br />Et roligt overblik
-            over det hele.
-          </p>
+          <span class="eyebrow">YOUR CASTING WORK. TOGETHER.</span>
+          <h1>Space for<br />good decisions.</h1>
+          <p>Productions, talent and the next step.<br />Everything in view.</p>
           <div class="login-shapes">
             <span></span><span></span><span></span>
           </div>
@@ -32,30 +29,30 @@
       </div>
       <div class="login-panel">
         <form id="login-form">
-          <span class="eyebrow">VELKOMMEN TILBAGE</span>
-          <h2 id="login-title">Åbn dit arbejdsbord</h2>
-          <p id="login-description">Dit personlige overblik venter på dig.</p>
+          <span class="eyebrow">WELCOME BACK</span>
+          <h2 id="login-title">Open your workspace</h2>
+          <p id="login-description">Your personal workspace is ready.</p>
           <label
-            >Mail<input
+            >Email<input
               name="email"
               type="email"
               autocomplete="username"
               required
-              placeholder="Din mailadresse" /></label
+              placeholder="Your email address" /></label
           ><label
-            >Adgangskode<input
+            >Password<input
               name="password"
               type="password"
               autocomplete="current-password"
               required
-              placeholder="Din adgangskode" /></label
+              placeholder="Your password" /></label
           ><label id="confirm-password-label" hidden
-            >Gentag adgangskode<input
+            >Confirm password<input
               name="confirmation"
               type="password"
               autocomplete="new-password" /></label
           ><button class="button primary" type="submit">
-            Log ind <span aria-hidden="true">↗</span>
+            Log in <span aria-hidden="true">↗</span>
           </button>
           <p class="error" id="login-error" role="alert"></p>
         </form>
@@ -69,32 +66,32 @@
           ></a
         >
         <div class="workspace-label">CASTING WORKSPACE</div>
-        <nav id="navigation" aria-label="Arbejdsområder">
+        <nav id="navigation" aria-label="Workspace navigation">
           <button data-view="overview" class="nav-item active">
-            <span data-icon="grid"></span>Overblik</button
+            <span data-icon="grid"></span>Overview</button
           ><button data-view="pending" class="nav-item">
-            <span data-icon="check"></span>Til godkendelse<span
+            <span data-icon="check"></span>For approval<span
               id="nav-count"
               class="nav-count"
               >0</span
             ></button
           ><button data-view="all" class="nav-item">
-            <span data-icon="film"></span>Alle produktioner</button
+            <span data-icon="film"></span>All productions</button
           ><button data-view="live" class="nav-item">
             <span data-icon="radio"></span>Live</button
           ><button data-view="archive" class="nav-item">
-            <span data-icon="archive"></span>Arkiv & historik
+            <span data-icon="archive"></span>Archive & history
           </button>
         </nav>
         <div class="sidebar-note">
-          <span class="connection-dot"></span><strong>Codex-kø</strong>
-          <p id="sync-label">Henter forbindelse…</p>
-          <button id="refresh" class="text-button">Opdatér overblik ↻</button>
+          <span class="connection-dot"></span><strong>Codex queue</strong>
+          <p id="sync-label">Connecting…</p>
+          <button id="refresh" class="text-button">Refresh workspace ↻</button>
         </div>
         <div class="sidebar-person">
           <span class="avatar">M</span>
-          <div><strong>Maria</strong><small>Dit arbejdsbord</small></div>
-          <button id="logout" aria-label="Log ud" title="Log ud">↗</button>
+          <div><strong>Maria</strong><small>Your workspace</small></div>
+          <button id="logout" aria-label="Log out" title="Log out">↗</button>
         </div>
       </aside>
       <main>
@@ -107,13 +104,13 @@
             ><input
               id="search"
               type="search"
-              placeholder="Find en produktion…"
-              aria-label="Søg produktioner" /></label
+              placeholder="Find a production…"
+              aria-label="Search productions" /></label
           ><time id="today"></time
           ><button
             id="mobile-nav"
             class="icon-button"
-            aria-label="Vis navigation"
+            aria-label="Show navigation"
           >
             <span data-icon="grid"></span>
           </button>
@@ -122,18 +119,16 @@
           <section class="hero">
             <div class="hero-copy">
               <span class="eyebrow"
-                ><span class="tiny-dot"></span> DIT DAGLIGE OVERBLIK</span
+                ><span class="tiny-dot"></span> YOUR DAILY OVERVIEW</span
               >
-              <h1>Godt at se dig, Maria.</h1>
-              <p id="hero-description">
-                Her er det, der har brug for dit blik.
-              </p>
+              <h1>Good to see you, Maria.</h1>
+              <p id="hero-description">Here is what needs your attention.</p>
               <button class="button dark" id="start-review">
-                Gå til godkendelser <span aria-hidden="true">↗</span>
+                Review approvals <span aria-hidden="true">↗</span>
               </button>
               <div class="hero-caption">
-                <span data-icon="shield"></span> Dine beslutninger bliver gemt
-                med sagen.
+                <span data-icon="shield"></span> Your decisions are saved with
+                each production.
               </div>
             </div>
             <div class="hero-art" aria-hidden="true">
@@ -146,7 +141,7 @@
                 <div class="frame-bottom">SELFCAST PRO <span>● REC</span></div>
               </div>
               <div class="floating-tag">
-                <span class="green-dot"></span> Overblik giver overskud.
+                <span class="green-dot"></span> Make room for the next scene.
               </div>
               <div class="orbit"></div>
             </div>
@@ -155,25 +150,25 @@
             <button class="stat" data-view="pending">
               <span class="stat-icon coral" data-icon="check"></span>
               <div>
-                <span class="stat-label">Til godkendelse</span
+                <span class="stat-label">For approval</span
                 ><strong id="stat-pending">—</strong
-                ><small>Konkrete beslutninger</small>
+                ><small>Decisions ready to review</small>
               </div>
               <span class="stat-arrow">↗</span></button
             ><button class="stat" data-view="live">
               <span class="stat-icon sage" data-icon="radio"></span>
               <div>
-                <span class="stat-label">Verificeret live</span
+                <span class="stat-label">Verified live</span
                 ><strong id="stat-live">—</strong
-                ><small>Senest dokumenterede status</small>
+                ><small>Latest documented status</small>
               </div>
               <span class="stat-arrow">↗</span></button
             ><button class="stat" data-view="all">
               <span class="stat-icon lilac" data-icon="film"></span>
               <div>
-                <span class="stat-label">Produktioner & briefs</span
+                <span class="stat-label">Productions & briefs</span
                 ><strong id="stat-all">—</strong
-                ><small>Samlet i dit arbejdsbord</small>
+                ><small>Together in your workspace</small>
               </div>
               <span class="stat-arrow">↗</span>
             </button>
@@ -182,28 +177,28 @@
           <section class="production-area">
             <div class="section-heading">
               <div>
-                <span class="eyebrow" id="section-kicker">DIT ARBEJDSBORD</span>
-                <h2 id="section-title">Næste gode beslutning</h2>
+                <span class="eyebrow" id="section-kicker">YOUR WORKSPACE</span>
+                <h2 id="section-title">Your next good decision</h2>
               </div>
               <div class="view-controls">
-                <select id="sort" aria-label="Sortér produktioner">
-                  <option value="priority">Næste handling først</option>
-                  <option value="deadline">Deadline først</option>
-                  <option value="title">Produktion A–Å</option></select
+                <select id="sort" aria-label="Sort productions">
+                  <option value="priority">Next action first</option>
+                  <option value="deadline">Deadline first</option>
+                  <option value="title">Production A–Z</option></select
                 ><span id="result-count" class="result-count"></span>
               </div>
             </div>
             <div class="filters" id="filters">
-              <button data-view="overview" class="active">Overblik</button
-              ><button data-view="pending">Til godkendelse</button
+              <button data-view="overview" class="active">Overview</button
+              ><button data-view="pending">For approval</button
               ><button data-view="live">Live</button
-              ><button data-view="draft">Kladder & research</button
-              ><button data-view="all">Alle</button
-              ><button data-view="archive">Historik</button>
+              ><button data-view="draft">Drafts & research</button
+              ><button data-view="all">All</button
+              ><button data-view="archive">History</button>
             </div>
             <div class="production-grid" id="production-grid"></div>
             <button id="load-more" class="button more" hidden>
-              Vis flere produktioner
+              Show more productions
             </button>
             <div id="empty" class="empty" hidden></div>
           </section>

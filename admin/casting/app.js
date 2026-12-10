@@ -1,5 +1,9 @@
 const $ = (s) => document.querySelector(s);
-const esc = (x) =>
+const tr = (x) =>
+  typeof x === "string" && Object.hasOwn(state.translations || {}, x)
+    ? state.translations[x]
+    : String(x ?? "");
+const rawEsc = (x) =>
   String(x ?? "").replace(
     /[&<>"']/g,
     (c) =>
@@ -7,8 +11,9 @@ const esc = (x) =>
         c
       ],
   );
+const esc = (x) => rawEsc(tr(x));
 const short = (x, n = 85) => {
-  const s = Array.isArray(x) ? x.join(" · ") : String(x || "");
+  const s = Array.isArray(x) ? x.map(tr).join(" · ") : tr(x || "");
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 };
 const safeUrl = (url) => {
@@ -46,43 +51,43 @@ document
   .querySelectorAll("[data-icon]")
   .forEach((x) => (x.innerHTML = icon(x.dataset.icon)));
 const titles = {
-  overview: ["DIT ARBEJDSBORD", "Næste gode beslutning"],
-  pending: ["DIN GODKENDELSESKØ", "Klar til dit blik"],
-  live: ["SENEST VERIFICERET", "Liveproduktioner"],
-  draft: ["UNDER FORBEREDELSE", "Kladder & research"],
-  all: ["HELE OVERBLIKKET", "Alle produktioner"],
-  archive: ["ALT BLIVER GEMT", "Arkiv & tidligere opslag"],
+  overview: ["YOUR WORKSPACE", "Your next good decision"],
+  pending: ["YOUR APPROVAL QUEUE", "Ready for your review"],
+  live: ["LATEST VERIFICATION", "Live productions"],
+  draft: ["IN PREPARATION", "Drafts & research"],
+  all: ["THE FULL PICTURE", "All productions"],
+  archive: ["EVERYTHING IS KEPT", "Archive & past listings"],
 };
 const typeNames = {
-  research_review: "Briefgennemgang",
-  contact_email: "Kontakt til afsender",
-  publish_role: "Rolle & publicering",
-  talent_message: "Besked til talent",
-  talent_invitation: "Talentinvitation",
-  candidate_status: "Kandidatstatus",
-  customer_selection: "Talentudvalg",
-  customer_email: "Kundemail",
-  followup_email: "Opfølgning",
-  close_role: "Afslutning",
-  internal_note: "Intern vurdering",
+  research_review: "Brief review",
+  contact_email: "Contact the source",
+  publish_role: "Role & publication",
+  talent_message: "Talent message",
+  talent_invitation: "Talent invitation",
+  candidate_status: "Candidate status",
+  customer_selection: "Talent selection",
+  customer_email: "Client email",
+  followup_email: "Follow-up",
+  close_role: "Closure",
+  internal_note: "Internal review",
 };
 const statusNames = {
-  pending: "Afventer dit blik",
-  approved: "Godkendt · afventer udførelse",
-  changes_requested: "Sendt tilbage til tilretning",
-  rejected: "Afvist",
-  running: "Under udførelse",
-  sent: "Afsendelse dokumenteret",
-  completed: "Udførelse dokumenteret",
-  failed: "Udførelsen fejlede",
-  delivery_unknown: "Afsendelse uafklaret · må ikke gentages",
+  pending: "Awaiting your review",
+  approved: "Approved · awaiting execution",
+  changes_requested: "Changes requested",
+  rejected: "Rejected",
+  running: "In progress",
+  sent: "Delivery documented",
+  completed: "Execution documented",
+  failed: "Execution failed",
+  delivery_unknown: "Delivery uncertain · do not resend",
 };
 const stageNames = {
-  live: "Verificeret live",
-  draft: "Skjult kladde",
+  live: "Verified live",
+  draft: "Hidden draft",
   research: "Research",
-  unknown: "Status skal kontrolleres",
-  archived: "Arkiveret i admin",
+  unknown: "Status needs checking",
+  archived: "Archived in admin",
 };
 let state = { productions: [], requests: [] },
   view = "overview",
@@ -100,7 +105,7 @@ const findProduction = () => state.productions.find((x) => x.id === selectedId);
 const findRequest = () =>
   state.requests.find((x) => x.id === selectedRequestId);
 const dateLabel = (date, time) => {
-  if (!date) return "Frist afklares";
+  if (!date) return "Deadline to be confirmed";
   const d = new Date(date.includes("T") ? date : date + "T12:00:00+01:00");
   if (Number.isNaN(+d)) return date;
   const today = new Intl.DateTimeFormat("sv-SE", {
@@ -111,8 +116,8 @@ const dateLabel = (date, time) => {
   }).format(d);
   const label =
     day === today
-      ? "I dag"
-      : new Intl.DateTimeFormat("da-DK", {
+      ? "Today"
+      : new Intl.DateTimeFormat("en-GB", {
           day: "numeric",
           month: "short",
           timeZone: "Europe/Copenhagen",
@@ -120,10 +125,10 @@ const dateLabel = (date, time) => {
   return (
     label +
     (time
-      ? " · kl. " + time
+      ? " · " + time
       : date.includes("T")
         ? " · " +
-          new Intl.DateTimeFormat("da-DK", {
+          new Intl.DateTimeFormat("en-GB", {
             hour: "2-digit",
             minute: "2-digit",
             timeZone: "Europe/Copenhagen",
@@ -139,13 +144,13 @@ const deadline = (p) => {
     ? {
         label: dateLabel(r.dueAt),
         value: r.dueAt,
-        kind: r.payload.dueLabel || "Beslutningspakke",
+        kind: r.payload.dueLabel || "Review packet",
       }
     : p.timing?.platformApplicationAt
       ? {
           label: dateLabel(p.timing.platformApplicationAt),
           value: p.timing.platformApplicationAt,
-          kind: "Rollens frist i screeningpakken",
+          kind: "Role deadline in the screening packet",
         }
       : {
           label: dateLabel(
@@ -153,7 +158,7 @@ const deadline = (p) => {
             p.timing?.applicationTime,
           ),
           value: p.timing?.applicationDate,
-          kind: p.timing?.deadlineKind || "Ansøgningsfrist",
+          kind: p.timing?.deadlineKind || "Application deadline",
         };
 };
 const tone = (p) =>
@@ -174,7 +179,7 @@ function artwork(p) {
 }
 function cover(p, thumb = false) {
   const url = p.coverUrl ? safeUrl(p.coverUrl) : null;
-  return `<div class="${thumb ? "dialog-thumb" : "cover"} cover-tone-${tone(p)}">${url && url !== "#" ? `<img src="${esc(url)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="cover-illustration" ${url && url !== "#" ? "hidden" : ""}>${artwork(p)}</div>${thumb ? "" : `<span class="cover-badge ${p.stage === "live" ? "live" : ""}">${p.stage === "live" ? '<span class="green-dot"></span>' : ""}${esc(stageNames[p.stage] || p.stage)}</span><div class="cover-bottom"></div><span class="country-label">${esc(short(p.countries || "Europa", 30))}</span>`}</div>`;
+  return `<div class="${thumb ? "dialog-thumb" : "cover"} cover-tone-${tone(p)}">${url && url !== "#" ? `<img src="${esc(url)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="cover-illustration" ${url && url !== "#" ? "hidden" : ""}>${artwork(p)}</div>${thumb ? "" : `<span class="cover-badge ${p.stage === "live" ? "live" : ""}">${p.stage === "live" ? '<span class="green-dot"></span>' : ""}${esc(stageNames[p.stage] || p.stage)}</span><div class="cover-bottom"></div><span class="country-label">${esc(short(p.countries || "Europe", 30))}</span>`}</div>`;
 }
 document.addEventListener(
   "error",
@@ -207,7 +212,7 @@ async function api(action, body) {
   );
   const data = await r.json();
   if (!r.ok) {
-    const e = new Error(data.error || "Der opstod en fejl.");
+    const e = new Error(data.error || "Something went wrong.");
     e.status = r.status;
     e.code = data.code;
     throw e;
@@ -216,7 +221,7 @@ async function api(action, body) {
 }
 function toast(message, error = false) {
   const el = $("#toast");
-  el.textContent = message;
+  el.textContent = tr(message);
   el.classList.toggle("error", error);
   el.classList.add("show");
   clearTimeout(toast.timer);
@@ -254,31 +259,38 @@ function render() {
     (x) => x.stage === "live",
   ).length;
   $("#stat-all").textContent = state.productions.length;
-  $("#today").textContent = new Intl.DateTimeFormat("da-DK", {
+  $("#today").textContent = new Intl.DateTimeFormat("en-GB", {
     weekday: "short",
     day: "numeric",
     month: "long",
     timeZone: "Europe/Copenhagen",
   }).format(new Date());
   $("#hero-description").textContent = pending.length
-    ? `${pending.length} beslutningspakker venter på dig. Tag én produktion ad gangen.`
-    : "Du har overblikket. Nye beslutningspakker samles her, når de er klar.";
+    ? `${pending.length} review packets are waiting for you. Take one production at a time.`
+    : "You are up to date. New review packets will appear here when ready.";
   $("#sync-label").textContent = state.sync
-    ? `Seneste aflevering ${dateLabel(state.sync.at)}. Nye sager hentes løbende.`
-    : "Ingen Codex-aflevering endnu.";
+    ? `Latest handoff ${dateLabel(state.sync.at)}. New items are refreshed regularly.`
+    : "No Codex handoff yet.";
   document
     .querySelectorAll("[data-view]")
     .forEach((x) => x.classList.toggle("active", x.dataset.view === view));
   const [kicker, title] = titles[view] || titles.overview;
   $("#section-kicker").textContent = kicker;
   $("#section-title").textContent = title;
-  const query = $("#search").value.toLocaleLowerCase("da-DK");
+  const query = $("#search").value.toLocaleLowerCase("en-GB");
   let list = state.productions.filter((p) => {
     const matches =
       !query ||
-      [p.title, p.id, p.countries, p.kind, p.contact?.person, p.contact?.email]
+      [
+        tr(p.title),
+        p.id,
+        short(p.countries, 1000),
+        tr(p.kind),
+        p.contact?.person,
+        p.contact?.email,
+      ]
         .join(" ")
-        .toLocaleLowerCase("da-DK")
+        .toLocaleLowerCase("en-GB")
         .includes(query);
     return (
       matches &&
@@ -298,7 +310,7 @@ function render() {
   const sort = $("#sort").value;
   list.sort((a, b) =>
     sort === "title"
-      ? a.title.localeCompare(b.title, "da-DK")
+      ? tr(a.title).localeCompare(tr(b.title), "en-GB")
       : sort === "deadline"
         ? (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
@@ -307,9 +319,9 @@ function render() {
           (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
           ) ||
-          a.title.localeCompare(b.title, "da-DK"),
+          tr(a.title).localeCompare(tr(b.title), "en-GB"),
   );
-  $("#result-count").textContent = list.length + " produktioner";
+  $("#result-count").textContent = list.length + " productions";
   $("#load-more").hidden = list.length <= limit;
   $("#production-grid").innerHTML = list
     .slice(0, limit)
@@ -317,26 +329,31 @@ function render() {
       const open = pendingFor(p),
         latest = requestsFor(p).find((r) => r.status === "approved"),
         action =
+          (state.progress?.[p.id]?.clientContact === "reported_sent"
+            ? "Awaiting client selection · booking unconfirmed"
+            : null) ||
           open[0]?.title ||
           (latest
-            ? "Godkendt · venter på udførelse"
-            : p.nextAction || "Åbn produktionen og se status");
+            ? "Approved · awaiting execution"
+            : p.nextAction || "Open the production to review its status");
       const due = deadline(p);
-      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Åbn ${esc(p.title)}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${esc(p.title)}</h3><div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} til dit blik</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
+      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Open ${esc(p.title)}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${esc(p.title)}</h3><div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} to review</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
     })
     .join("");
   $("#empty").hidden = Boolean(list.length);
   $("#empty").innerHTML =
     view === "pending"
-      ? "<strong>Du er ajour her.</strong>Nye beslutningspakker bliver lagt i denne kø."
-      : "<strong>Her er ro lige nu.</strong>Prøv et andet filter eller en anden søgning. Historikken bliver bevaret.";
+      ? "<strong>You are up to date.</strong>New review packets will appear in this queue."
+      : "<strong>Nothing here yet.</strong>Try another filter or search. The history is preserved.";
   $("#notice").hidden = state.environment !== "local";
   $("#notice").textContent =
-    "Lokal arbejdsudgave · Dine valg gemmes i den lokale database. Ekstern afsendelse og ændringer på Selfcast er ikke tilsluttet.";
+    "Local workspace · Your decisions are saved locally. External sending and Selfcast changes are not connected.";
   $("#coverage").textContent =
-    (state.sync?.coverage ||
-      "Oversigten viser de importerede og dokumenterede produktioner. Hele platformens historik er ikke tilsluttet endnu.") +
-    " · Live-status følger den viste verificeringstid. En passeret frist er ikke en dokumenteret lukning.";
+    tr(
+      state.sync?.coverage ||
+        "This workspace contains imported, documented productions. The full platform history is not connected yet.",
+    ) +
+    " · Live status reflects the displayed verification time. A passed deadline does not confirm closure.";
 }
 function openProduction(id) {
   selectedId = id;
@@ -350,6 +367,31 @@ function openProduction(id) {
   renderDialog();
   $("#production-dialog").showModal();
 }
+function instructionPanel(p) {
+  const notes = (state.instructions || [])
+    .filter((n) => n.productionId === p.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const reported = state.progress?.[p.id]?.clientContact === "reported_sent";
+  return `<section class="white-panel codex-panel"><p class="panel-label">MESSAGE CODEX</p><h3>What should happen next?</h3><p class="body-text">Record a client update or give Codex instructions for this production. Messages stay with the case and are available to connected Codex workers at their next review.</p>${reported ? '<div class="workflow-state"><span>Client email reported sent</span><strong>In progress · booking unconfirmed</strong><small>Waiting for the client’s selection or your next update.</small></div>' : ""}<div class="instruction-list">${notes.map((n) => `<article class="instruction"><strong>${rawEsc(n.reportedBy || n.actor)}</strong><small>${rawEsc(dateLabel(n.createdAt))} · ${n.status === "new" ? "Waiting for Codex" : "Read by Codex"}</small><p class="body-text">${rawEsc(n.body)}</p>${n.reply ? `<div class="codex-reply"><strong>Codex</strong><p class="body-text">${rawEsc(n.reply)}</p></div>` : ""}</article>`).join("")}</div><label class="body-text" for="codex-message">Your message</label><textarea class="approval-note" id="codex-message" maxlength="5000" rows="3" placeholder="For example: I have already emailed the client. Keep the production active while we wait for their selection."></textarea><label class="reported-option"><input id="client-email-reported" type="checkbox"> I have already sent the client email</label><button class="button primary" data-save-instruction>Send to Codex queue ↗</button><p class="dialog-sub">This records an instruction. It does not send an email, book talent or close the production.</p></section>`;
+}
+function clientPreview(p) {
+  const packet = requestsFor(p).find((x) => x.type === "customer_email");
+  const selected = new Set(packet?.payload.talentIds || []);
+  const candidates = (p.candidates || []).filter((c) =>
+    selected.has(c.talentId),
+  );
+  if (!packet || !candidates.length)
+    return '<section class="empty"><strong>No client selection prepared yet.</strong>Codex will prepare the selection for your review here.</section>';
+  return `<div class="preview-toolbar"><div><strong>Private client preview</strong><p>Review the proposed selection. Sharing permission and the client’s access to profile/media links must be confirmed before delivery.</p></div><button class="button outline" data-edit-selection>Edit selection</button></div><section class="client-presentation"><header class="presentation-head"><div class="presentation-brand"><img src="mark.svg" alt=""/> SELFCAST</div><span class="eyebrow">TALENT SELECTION</span><h2>${esc(p.title)}</h2><p>A selection prepared for your production.</p></header><div class="presentation-grid">${candidates
+    .map((c) => {
+      const intro = state.profileIntros?.[c.talentId];
+      const body = intro?.profileUrl === c.profile_url ? intro.body : "";
+      return `<article class="presentation-talent"><div class="presentation-image">${c.imageUrl ? `<img src="${rawEsc(safeUrl(c.imageUrl))}" alt="${rawEsc(c.name)}" loading="lazy">` : `<span class="portrait-placeholder">${rawEsc(c.name)}</span>`}</div><div class="presentation-copy"><span class="eyebrow">${esc(c.location || "")}</span><h3>${rawEsc(c.name)}</h3>${body ? `<p>${rawEsc(body)}</p>` : ""}<a class="presentation-link" href="${rawEsc(safeUrl(c.profile_url))}" target="_blank" rel="noopener noreferrer">View full profile &amp; media <span>↗</span></a></div></article>`;
+    })
+    .join(
+      "",
+    )}</div><footer>SELFCAST · CASTING MADE EASY</footer></section><p class="dialog-sub">Private preview only. No public presentation link has been created. Availability and booking are confirmed separately.</p>`;
+}
 function renderDialog() {
   const p = findProduction();
   if (!p) return;
@@ -359,10 +401,10 @@ function renderDialog() {
     contact = p.contact || {};
   let content = "";
   if (tab === "overview") {
-    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUKTIONEN</p><h3>${esc(p.kind || "Castingbrief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Se de dokumenterede kilder og åbne punkter.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATOER</p><dl class="facts"><dt>Honorar</dt><dd>${esc(p.fee || "Ikke oplyst")}</dd><dt>Location</dt><dd>${esc(p.location || "Afklares")}</dd><dt>Ansøgningsfrist</dt><dd>${esc(p.timing?.applicationRaw || "Ikke verificeret")}</dd><dt>Rollens platformfrist</dt><dd>${esc(p.timing?.platformApplicationRaw || "Ikke særskilt dokumenteret")}</dd><dt>Kundens beslutning</dt><dd>${esc(p.timing?.customerDecisionRaw || "Ingen udtrykkelig frist oplyst")}</dd><dt>Optagelse</dt><dd>${esc(p.timing?.shootRaw || "Ikke oplyst")}</dd><dt>Portaludløb</dt><dd>${esc(p.timing?.portalExpiry || "Ikke oplyst")} · ikke en bekræftet ansøgningsfrist</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">AFKLARING</p><div class="body-text">${esc(p.openIssues.join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "Ingen ny live-verificering")}</strong></div><div class="side-fact"><small>KONTAKT</small><strong>${esc(contact.person || "Ansvarlig skal afklares")}<br>${esc(contact.email || "Ingen offentlig mail")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>DIN NÆSTE HANDLING</small><strong>${esc(r?.title || p.nextAction || "Gennemgå brief og afklar åbne punkter.")}</strong></div><div class="side-fact"><small>KILDER</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Åbn kilde")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Rolle i Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Eksisterende samarbejde · Kontakt ikke.</div>' : ""}</aside></div>`;
+    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc((state.progress?.[p.id]?.clientContact === "reported_sent" ? "Awaiting client selection · booking unconfirmed" : null) || r?.title || p.nextAction || "Review the brief and resolve open questions.")}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
   } else if (tab === "talents") {
     content = candidates.length
-      ? `<p class="body-text">Dokumenterede profiler fra screeningpakken. Et forslag er ikke en ansøgning, kundens valg eller en booking.</p><div class="candidate-grid">${candidates
+      ? `<p class="body-text">Internal screening notes. Use Client preview to review the presentation intended for the client. A suggestion does not confirm an application, client selection or booking.</p><div class="candidate-grid">${candidates
           .map(
             (c) =>
               `<article class="candidate">${
@@ -375,37 +417,38 @@ function renderDialog() {
                         .slice(0, 2)
                         .join(""),
                     )}</div>`
-              }<h3>${esc(c.name)}</h3><small>${esc(c.location || "")} · ${esc(c.status || "Status ukendt")}</small><p>${esc(c.match || "")}</p><p><strong>Materiale:</strong> ${esc(c.material || "Ikke verificeret")}</p><p><strong>Tilgængelighed:</strong> ${esc(c.availability || "Ikke verificeret")}</p><p><strong>Mangler:</strong> ${esc(c.gaps || "Se rollebrief")}</p><a class="profile-link" href="${esc(safeUrl(c.profile_url))}" target="_blank" rel="noopener noreferrer">Åbn den faktiske profil ↗</a></article>`,
+              }<h3>${esc(c.name)}</h3><small>${esc(c.location || "")} · ${esc(c.status || "Status unknown")}</small><p>${esc(c.match || "")}</p><p><strong>Material:</strong> ${esc(c.material || "Not verified")}</p><p><strong>Availability:</strong> ${esc(c.availability || "Not verified")}</p><p><strong>To confirm:</strong> ${esc(c.gaps || "See role brief")}</p><a class="profile-link" href="${esc(safeUrl(c.profile_url))}" target="_blank" rel="noopener noreferrer">Open full profile ↗</a></article>`,
           )
           .join("")}</div>`
-      : '<section class="empty"><strong>Ingen screeningpakke afleveret endnu.</strong>Profiler og materiale vises her, når screeningchatten har afleveret dem.</section>';
+      : '<section class="empty"><strong>No screening packet yet.</strong>Profiles and material will appear here after the screening handoff.</section>';
+  } else if (tab === "presentation") {
+    content = clientPreview(p);
   } else if (tab === "history") {
     content = historyEvents.length
-      ? `<div class="timeline">${historyEvents.map((e) => `<article class="timeline-event"><strong>${esc({ production_imported: "Produktion importeret", request_submitted: "Beslutningspakke afleveret", request_revised: "Ny revision afleveret", decision_approve: "Godkendelse gemt", decision_reject: "Afvist", decision_changes: "Tilretning ønsket", execution_sent: "Afsendelse dokumenteret", execution_completed: "Udførelse dokumenteret", archived_in_admin: "Arkiveret i admin", restored_in_admin: "Gendannet fra arkiv" }[e.kind] || e.kind)}</strong><time>${esc(dateLabel(e.at))} · ${esc(e.actor)}</time>${e.payload?.note ? `<div class="body-text">${esc(e.payload.note)}</div>` : ""}${e.kind === "production_imported" && e.payload?.snapshot ? `<details class="history-snapshot"><summary>Se briefet på dette tidspunkt</summary><h4>${esc(e.payload.snapshot.title)}</h4><div class="body-text">${esc(e.payload.snapshot.brief || "")}</div><p class="body-text">Honorar: ${esc(e.payload.snapshot.fee || "Ikke oplyst")}<br>Optagelse: ${esc(e.payload.snapshot.timing?.shootRaw || "Ikke oplyst")}<br>Frist: ${esc(e.payload.snapshot.timing?.applicationRaw || "Ikke oplyst")}</p></details>` : ""}<small>${e.payload?.revision ? "Revision " + esc(e.payload.revision) : ""} ${e.payload?.id ? esc(e.payload.id) : ""}</small></article>`).join("")}</div>${(p.priorApprovals || []).length ? `<section class="white-panel"><p class="panel-label">TIDLIGERE GODKENDELSER FRA ARBEJDSREGISTRET</p>${p.priorApprovals.map((a) => `<h3>${esc(a.description)}</h3><p class="body-text">${esc(a.scope)}<br>${esc(a.humanMessage)}</p><small>${esc(dateLabel(a.at))} · ${esc(a.sourceFile)}</small>`).join("")}</section>` : ""}${historyEvents.length === 100 ? '<button class="button outline" data-more-history>Vis tidligere hændelser</button>' : ""}`
-      : '<p class="body-text">Henter den gemte historik…</p>';
+      ? `<div class="timeline">${historyEvents.map((e) => `<article class="timeline-event"><strong>${esc({ production_imported: "Production imported", request_submitted: "Review packet submitted", request_revised: "New revision submitted", decision_approve: "Approval saved", decision_reject: "Rejected", decision_changes: "Changes requested", execution_sent: "Delivery documented", execution_completed: "Execution documented", archived_in_admin: "Archived in admin", restored_in_admin: "Restored from archive" }[e.kind] || e.kind)}</strong><time>${esc(dateLabel(e.at))} · ${esc(e.actor)}</time>${e.payload?.note ? `<div class="body-text">${esc(e.payload.note)}</div>` : ""}${e.kind === "production_imported" && e.payload?.snapshot ? `<details class="history-snapshot"><summary>View the brief at this point</summary><h4>${esc(e.payload.snapshot.title)}</h4><div class="body-text">${esc(e.payload.snapshot.brief || "")}</div><p class="body-text">Fee: ${esc(e.payload.snapshot.fee || "Not stated")}<br>Shoot: ${esc(e.payload.snapshot.timing?.shootRaw || "Not stated")}<br>Deadline: ${esc(e.payload.snapshot.timing?.applicationRaw || "Not stated")}</p></details>` : ""}<small>${e.payload?.revision ? "Revision " + esc(e.payload.revision) : ""} ${e.payload?.id ? esc(e.payload.id) : ""}</small></article>`).join("")}</div>${(p.priorApprovals || []).length ? `<section class="white-panel"><p class="panel-label">PREVIOUS AUTHORISATIONS FROM THE WORK REGISTER</p>${p.priorApprovals.map((a) => `<h3>${esc(a.description)}</h3><p class="body-text">${esc(a.scope)}<br>${rawEsc(a.humanMessage)}</p><small>${esc(dateLabel(a.at))} · ${esc(a.sourceFile)}</small>`).join("")}</section>` : ""}${historyEvents.length === 100 ? '<button class="button outline" data-more-history>Show earlier events</button>' : ""}`
+      : '<p class="body-text">Loading saved history…</p>';
   } else {
     content = r
-      ? `<section class="white-panel"><p class="panel-label">${esc(typeNames[r.type] || r.type)} · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3><dl class="facts"><dt>Afsender</dt><dd>${esc(r.payload.sender || "Selfcast · afsender afklares før udførelse")}</dd><dt>Modtagere</dt><dd>${esc((r.payload.recipients || []).join(", ") || "Konkret modtager mangler")}</dd><dt>Konto / roller</dt><dd>${esc(r.payload.accountId || "Ikke angivet")}<br>${esc((r.payload.roleIds || []).join(", "))}</dd></dl>${edit ? `<label class="body-text">Modtagere (én pr. linje)<textarea class="approval-note" id="edit-recipients">${esc((r.payload.recipients || []).join("\n"))}</textarea></label><label class="body-text">Emne<input class="approval-note" id="edit-subject" value="${esc(r.payload.subject || "")}"></label><label class="body-text">Besked<textarea class="approval-note" rows="12" id="edit-body">${esc(r.payload.body || "")}</textarea></label>${["customer_email", "customer_selection"].includes(r.type) ? `<div class="selection-editor"><p class="panel-label">DIT ENDELIGE UDVALG</p>${candidates.map((c) => `<label class="selection-option"><input type="checkbox" data-selection-id="${esc(c.talentId)}" ${(r.payload.talentIds || []).includes(c.talentId) ? "checked" : ""}><span><strong>${esc(c.name)}</strong><small>${esc(c.location || "")}</small></span></label>`).join("")}<p class="body-text">Tilpas også mailteksten, hvis du ændrer udvalget. Profillinks og udvalg kontrolleres før godkendelse.</p></div>` : ""}<button class="button primary" data-save-edit>Gem som ny revision</button>` : `${r.payload.subject ? `<h3 class="mail-subject">${esc(r.payload.subject)}</h3>` : ""}<div class="body-text">${esc(r.payload.body || r.payload.recommendation || r.payload.summary || "Se den konkrete handling og forudsætninger.")}</div>${r.payload.selection?.length ? `<h3>Foreslået udvalg</h3>${r.payload.selection.map((c) => `<p class="body-text">${esc(c.name || c.talentId || c)} · ${esc(c.profile_url || "")}</p>`).join("")}` : ""}${r.payload.effect ? `<div class="blocker">${esc(r.payload.effect)}</div>` : ""}<button class="button outline" data-edit>Ret udkast</button>`}</section>`
-      : '<section class="empty"><strong>Ingen konkret beslutningspakke endnu.</strong>Codex kan aflevere modtager, indhold og handling til denne produktion.</section>';
+      ? `<section class="white-panel"><p class="panel-label">${esc(typeNames[r.type] || r.type)} · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3><dl class="facts"><dt>Sender</dt><dd>${esc(r.payload.sender || "Selfcast · confirm the sender before execution")}</dd><dt>Recipients</dt><dd>${esc((r.payload.recipients || []).join(", ") || "Specific recipient missing")}</dd><dt>Account / roles</dt><dd>${esc(r.payload.accountId || "Not specified")}<br>${esc((r.payload.roleIds || []).join(", "))}</dd></dl>${edit ? `<label class="body-text">Recipients (one per line)<textarea class="approval-note" id="edit-recipients">${esc((r.payload.recipients || []).join("\n"))}</textarea></label><label class="body-text">Subject<input class="approval-note" id="edit-subject" value="${rawEsc(r.payload.subject || "")}"></label><label class="body-text">Message<textarea class="approval-note" rows="12" id="edit-body">${rawEsc(r.payload.body || "")}</textarea></label>${["customer_email", "customer_selection"].includes(r.type) ? `<div class="selection-editor"><p class="panel-label">YOUR FINAL SELECTION</p>${candidates.map((c) => `<label class="selection-option"><input type="checkbox" data-selection-id="${esc(c.talentId)}" ${(r.payload.talentIds || []).includes(c.talentId) ? "checked" : ""}><span><strong>${esc(c.name)}</strong><small>${esc(c.location || "")}</small></span></label>`).join("")}<p class="body-text">Update the email text if you change the selection. Profile links and the selection are checked before approval.</p></div>` : ""}<button class="button primary" data-save-edit>Save as a new revision</button>` : `${r.payload.subject ? `<h3 class="mail-subject">${rawEsc(r.payload.subject)}</h3>` : ""}<div class="body-text">${r.payload.body ? rawEsc(r.payload.body) : esc(r.payload.recommendation || r.payload.summary || "Review the specific action and prerequisites.")}</div>${r.payload.selection?.length ? `<h3>Proposed selection</h3>${r.payload.selection.map((c) => `<p class="body-text">${esc(c.name || c.talentId || c)} · ${esc(c.profile_url || "")}</p>`).join("")}` : ""}${r.payload.effect ? `<div class="blocker">${esc(r.payload.effect)}</div>` : ""}<button class="button outline" data-edit>Edit draft</button>`}</section>`
+      : '<section class="empty"><strong>No review packet yet.</strong>Codex can submit the recipient, content and action for this production.</section>';
   }
-  const picker = requests.length
-    ? `<select id="action-picker" class="action-picker" aria-label="Vælg beslutningspakke">${requests.map((x) => `<option value="${esc(x.id)}" ${x.id === selectedRequestId ? "selected" : ""}>${esc(x.title)} · ${esc(statusNames[x.status] || x.status)}</option>`).join("")}</select>`
-    : "";
+  const picker =
+    tab === "decision" && requests.length
+      ? `<select id="action-picker" class="action-picker" aria-label="Choose review packet">${requests.map((x) => `<option value="${esc(x.id)}" ${x.id === selectedRequestId ? "selected" : ""}>${esc(x.title)} · ${esc(statusNames[x.status] || x.status)}</option>`).join("")}</select>`
+      : "";
   const decision = r
-    ? `<section class="approval-box"><p class="panel-label">DIN BESLUTNING · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<p>${r.type === "research_review" || r.type === "internal_note" ? "Godkendelsen vedrører den viste interne vurdering." : "Du godkender denne konkrete handling og indholdet i den viste revision."} ${state.executionConnected ? "Udførelse journalføres særskilt." : "Godkendelsen gemmes i køen. Ekstern udførelse er ikke tilsluttet."}</p><textarea id="decision-note" class="approval-note" placeholder="Din kommentar eller ønskede ændring…" aria-label="Kommentar til beslutningen"></textarea><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Godkend ${icon("check")}</button><button class="button outline" data-decision="changes">Bed om ændring</button><button class="button subtle" data-decision="reject">Afvis denne pakke</button></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
+    ? `<section class="approval-box"><p class="panel-label">YOUR DECISION · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<p>${r.type === "research_review" || r.type === "internal_note" ? "Approval applies to the internal review shown." : "You are approving this specific action and the content of this revision."} ${state.executionConnected ? "Execution is recorded separately." : "Approval is saved in the queue. External execution is not connected."}</p><textarea id="decision-note" class="approval-note" placeholder="Your comment or requested change…" aria-label="Decision comment"></textarea><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Approve ${icon("check")}</button><button class="button outline" data-decision="changes">Request changes</button><button class="button subtle" data-decision="reject">Reject this packet</button></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
     : "";
   $("#dialog-content").innerHTML =
-    `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${esc(p.title)}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(deadline(p).label)}</span></div><button class="dialog-close" data-close aria-label="Luk produktion">×</button></header><nav class="dialog-tabs" aria-label="Produktionsdetaljer">${[
-      ["overview", "Overblik"],
+    `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${esc(p.title)}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(deadline(p).label)}</span></div><button class="dialog-close" data-close aria-label="Close dialog">×</button></header><nav class="dialog-tabs" aria-label="Production details">${[
+      ["overview", "Overview"],
+      ["presentation", "Client preview"],
       [
         "talents",
-        `Talenter${candidates.length ? " · " + candidates.length : ""}`,
+        `Talent${candidates.length ? " · " + candidates.length : ""}`,
       ],
-      [
-        "decision",
-        `Godkendelse${requests.length ? " · " + requests.length : ""}`,
-      ],
-      ["history", "Historik"],
+      ["decision", `Approval${requests.length ? " · " + requests.length : ""}`],
+      ["history", "History"],
     ]
       .map(
         ([key, title]) =>
@@ -413,9 +456,40 @@ function renderDialog() {
       )
       .join(
         "",
-      )}</nav><div class="dialog-body">${picker}${content}${tab === "decision" || (tab === "overview" && r) ? decision : ""}${tab === "overview" ? `<button class="text-button source-link" data-archive>${p.stage === "archived" ? "Gendan fra adminarkiv" : "Flyt til adminarkiv"}</button><p class="dialog-sub">Arkiv i dette arbejdsbord ændrer ikke eller lukker rollen på Selfcast.</p>` : ""}</div>`;
+      )}</nav><div class="dialog-body">${picker}${content}${tab === "decision" || (tab === "overview" && r) ? decision : ""}${tab === "overview" ? `${instructionPanel(p)}<button class="text-button source-link" data-archive>${p.stage === "archived" ? "Restore from admin archive" : "Move to admin archive"}</button><p class="dialog-sub">Archiving in this workspace does not change or close the role on Selfcast.</p>` : ""}</div>`;
 }
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-save-instruction]")) {
+    if (busy) return;
+    const body = $("#codex-message").value.trim();
+    if (!body) return toast("Write a message for Codex first.", true);
+    busy = true;
+    try {
+      await api("instruction", {
+        productionId: selectedId,
+        body,
+        clientEmailReportedSent: $("#client-email-reported").checked,
+      });
+      await refresh();
+      toast("Message saved for Codex. The production remains active.");
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      busy = false;
+    }
+    return;
+  }
+  if (e.target.closest("[data-edit-selection]")) {
+    const packet = requestsFor(findProduction()).find(
+      (x) => x.type === "customer_email",
+    );
+    if (!packet) return;
+    selectedRequestId = packet.id;
+    tab = "decision";
+    edit = true;
+    renderDialog();
+    return;
+  }
   const viewBtn = e.target.closest("[data-view]");
   if (viewBtn) {
     setView(viewBtn.dataset.view);
@@ -501,7 +575,7 @@ document.addEventListener("click", async (e) => {
       edit = false;
       await refresh();
       toast(
-        "Ny revision gemt. Tidligere godkendelser gælder ikke den nye version.",
+        "New revision saved. Previous approvals do not apply to this version.",
       );
     } catch (error) {
       toast(error.message, true);
@@ -521,7 +595,7 @@ document.addEventListener("click", async (e) => {
     ) {
       tab = "decision";
       renderDialog();
-      toast("Læs det konkrete indhold her, før du godkender.");
+      toast("Read the exact content here before approving.");
       return;
     }
     busy = true;
@@ -534,7 +608,7 @@ document.addEventListener("click", async (e) => {
         note: $("#decision-note")?.value || "",
       });
       await refresh();
-      toast("Din beslutning er gemt i sagen.");
+      toast("Your decision has been saved.");
     } catch (error) {
       toast(error.message, true);
     } finally {
@@ -547,8 +621,8 @@ document.addEventListener("click", async (e) => {
     if (
       !confirm(
         p.stage === "archived"
-          ? "Gendan produktionen i adminoverblikket?"
-          : "Flyt til adminarkivet? Det ændrer ikke rollen på Selfcast.",
+          ? "Restore this production to the workspace?"
+          : "Move to the admin archive? This does not change the role on Selfcast.",
       )
     )
       return;
@@ -559,7 +633,7 @@ document.addEventListener("click", async (e) => {
         restore: p.stage === "archived",
       });
       await refresh();
-      toast("Adminarkivet er opdateret. Ingen platformrolle er ændret.");
+      toast("Admin archive updated. No platform role was changed.");
     } catch (error) {
       toast(error.message, true);
     }
@@ -612,7 +686,7 @@ $("#start-review").addEventListener("click", () => {
   });
 });
 $("#refresh").addEventListener("click", () =>
-  refresh().then(() => toast("Overblikket er opdateret.")),
+  refresh().then(() => toast("Workspace refreshed.")),
 );
 $("#mobile-nav").addEventListener("click", () =>
   $(".sidebar").classList.toggle("open"),
@@ -630,18 +704,18 @@ if (setupToken)
   history.replaceState(null, "", location.pathname + location.search);
 function showLoginMode() {
   $("#login-title").textContent = setupToken
-    ? "Opret din personlige adgang"
-    : "Åbn dit arbejdsbord";
+    ? "Set up your personal access"
+    : "Open your workspace";
   $("#login-description").textContent = setupToken
-    ? "Brug din Selfcast-mailadresse, og vælg en adgangskode på mindst 12 tegn. Engangslinket kan kun bruges én gang."
-    : "Dit personlige overblik venter på dig.";
+    ? "Use your Selfcast email address and choose a password with at least 12 characters. The setup link can only be used once."
+    : "Your personal workspace is ready.";
   $("#confirm-password-label").hidden = !setupToken;
   $("#login-form [name=confirmation]").required = Boolean(setupToken);
   $("#login-form [name=password]").autocomplete = setupToken
     ? "new-password"
     : "current-password";
   $("#login-form button").innerHTML =
-    `${setupToken ? "Opret adgang" : "Log ind"} <span aria-hidden="true">↗</span>`;
+    `${setupToken ? "Create access" : "Log in"} <span aria-hidden="true">↗</span>`;
 }
 showLoginMode();
 $("#login-form").addEventListener("submit", async (e) => {
@@ -652,7 +726,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   try {
     const f = new FormData(e.target);
     if (setupToken && f.get("password") !== f.get("confirmation"))
-      throw new Error("De to adgangskoder skal være ens.");
+      throw new Error("The passwords must match.");
     await api(setupToken ? "initialize" : "login", {
       email: f.get("email"),
       password: f.get("password"),

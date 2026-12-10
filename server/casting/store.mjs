@@ -81,7 +81,7 @@ export async function createStore({ connectionString, filename } = {}) {
     };
   }
   if (!filename || process.env.VERCEL)
-    throw Object.assign(new Error("Fælles database er ikke tilsluttet."), {
+    throw Object.assign(new Error("The shared database is not connected."), {
       status: 503,
       code: "database_not_configured",
     });

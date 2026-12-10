@@ -19,6 +19,8 @@ import {
   decide,
   executeTransition,
   view,
+  prepare,
+  instruction,
 } from "./domain.mjs";
 
 export function createHandler({
@@ -38,13 +40,12 @@ export function createHandler({
       const action = url.searchParams.get("action") || "state";
       if (!["GET", "POST"].includes(req.method)) {
         res.setHeader("Allow", "GET, POST");
-        return reply(405, { error: "Metoden er ikke tilladt." });
+        return reply(405, { error: "Method not allowed." });
       }
       if (!authConfigured(env))
         return reply(503, {
           code: "setup_required",
-          error:
-            "Casting Admin afventer opsætning af personligt login og database.",
+          error: "Casting Admin is awaiting personal login and database setup.",
         });
       let actor = identity(req, env);
       if (
@@ -54,7 +55,7 @@ export function createHandler({
       )
         return reply(403, {
           code: "origin_denied",
-          error: "Handlingen skal komme fra dit arbejdsbord.",
+          error: "This action must originate from your workspace.",
         });
       const mutationActions = [
         "initialize",
@@ -66,18 +67,20 @@ export function createHandler({
         "archive",
         "decision",
         "execution",
+        "prepare",
+        "instruction",
       ];
       if (mutationActions.includes(action) && req.method !== "POST")
-        return reply(405, { error: "Handlingen kræver POST." });
+        return reply(405, { error: "This action requires POST." });
       if (!["login", "logout", "initialize"].includes(action) && !actor)
         return reply(401, {
           code: "login_required",
-          error: "Log ind for at åbne dit arbejdsbord.",
+          error: "Log in to open your workspace.",
         });
       let body = {};
       if (req.method === "POST") {
         if (!req.headers["content-type"]?.includes("application/json"))
-          return reply(415, { error: "Forventede JSON." });
+          return reply(415, { error: "Expected JSON." });
         if (req.body !== undefined)
           body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
         else {
@@ -85,7 +88,7 @@ export function createHandler({
           for await (const chunk of req) {
             raw += chunk;
             if (Buffer.byteLength(raw) > 3000000)
-              throw new Problem(413, "too_large", "Importen er for stor.");
+              throw new Problem(413, "too_large", "The import is too large.");
           }
           body = raw ? JSON.parse(raw) : {};
         }
@@ -95,7 +98,7 @@ export function createHandler({
           Array.isArray(body) ||
           Buffer.byteLength(JSON.stringify(body)) > 3000000
         )
-          throw new Problem(400, "invalid_body", "Ugyldig anmodning.");
+          throw new Problem(400, "invalid_body", "Invalid request.");
       }
       if (action === "logout") {
         res.setHeader(
@@ -108,7 +111,7 @@ export function createHandler({
         if (actor?.role === "worker")
           return reply(403, {
             code: "human_setup_only",
-            error: "Codex kan ikke oprette eller ændre dit personlige login.",
+            error: "Codex cannot create or change your personal login.",
           });
         if (
           env.CASTING_ADMIN_PASSWORD_HASH ||
@@ -121,26 +124,28 @@ export function createHandler({
         )
           return reply(401, {
             code: "invalid_setup",
-            error: "Engangslinket er ikke gyldigt.",
+            error: "The setup link is not valid.",
           });
         if (!(Date.parse(env.CASTING_SETUP_EXPIRES_AT) > Date.now()))
           return reply(410, {
             code: "setup_expired",
-            error: "Engangslinket er udløbet. Bed om et nyt opsætningslink.",
+            error: "The setup link has expired. Request a new setup link.",
           });
         const email = String(body.email || "")
           .trim()
           .toLowerCase();
         if (!safeEqual(email, env.CASTING_ADMIN_EMAIL.toLowerCase()))
           return reply(400, {
-            error: "Brug din godkendte Selfcast-mailadresse.",
+            error: "Use your approved Selfcast email address.",
           });
         if (
           typeof body.password !== "string" ||
           body.password.length < 12 ||
           body.password.length > 256
         )
-          return reply(400, { error: "Vælg en adgangskode på 12–256 tegn." });
+          return reply(400, {
+            error: "Choose a password with 12–256 characters.",
+          });
         const passwordHash = hashPassword(body.password);
         const setupStore = await storeProvider();
         const created = await setupStore.transact((state) => {
@@ -166,8 +171,7 @@ export function createHandler({
         if (!created)
           return reply(409, {
             code: "already_initialized",
-            error:
-              "Din adgang er allerede oprettet. Log ind med din adgangskode.",
+            error: "Your access is already set up. Log in with your password.",
           });
         res.setHeader(
           "Set-Cookie",
@@ -234,10 +238,10 @@ export function createHandler({
         });
         if (result.limited)
           return reply(429, {
-            error: "For mange forsøg. Prøv igen om 15 minutter.",
+            error: "Too many attempts. Try again in 15 minutes.",
           });
         if (!result.ok)
-          return reply(401, { error: "Mail eller adgangskode er forkert." });
+          return reply(401, { error: "Incorrect email or password." });
         res.setHeader(
           "Set-Cookie",
           `${COOKIE}=${issueSession(env.CASTING_ADMIN_EMAIL, env)}; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict${env.NODE_ENV === "production" ? "; Secure" : ""}`,
@@ -245,7 +249,7 @@ export function createHandler({
         return reply(200, { ok: true });
       }
       if (action === "state") {
-        if (req.method !== "GET") return reply(405, { error: "Brug GET." });
+        if (req.method !== "GET") return reply(405, { error: "Use GET." });
         return reply(200, {
           ...view(await store.read(), store.kind),
           viewer: { name: actor.name, role: actor.role },
@@ -254,25 +258,25 @@ export function createHandler({
         });
       }
       if (action === "media") {
-        if (req.method !== "GET") return reply(405, { error: "Brug GET." });
+        if (req.method !== "GET") return reply(405, { error: "Use GET." });
         const id = url.searchParams.get("id");
         const state = await store.read();
         if (
           !/^[a-f0-9]{64}$/.test(id || "") ||
           !Object.hasOwn(state.media || {}, id)
         )
-          return reply(404, { error: "Billedet findes ikke." });
+          return reply(404, { error: "Image not found." });
         const media = state.media[id];
         res.setHeader("Content-Type", media.contentType);
         res.statusCode = 200;
         return res.end(Buffer.from(media.base64, "base64"));
       }
       if (action === "history") {
-        if (req.method !== "GET") return reply(405, { error: "Brug GET." });
+        if (req.method !== "GET") return reply(405, { error: "Use GET." });
         const id = url.searchParams.get("id");
         const state = await store.read();
         if (!Object.hasOwn(state.productions, id))
-          return reply(404, { error: "Produktionen findes ikke." });
+          return reply(404, { error: "Production not found." });
         return reply(200, {
           events: await store.history(
             id,
@@ -281,6 +285,8 @@ export function createHandler({
         });
       }
       const operations = {
+        prepare,
+        instruction,
         ingest,
         submit,
         revise,
@@ -290,7 +296,7 @@ export function createHandler({
           executeTransition(s, b, a, env.CASTING_ALLOW_EXECUTION === "true"),
       };
       if (!operations[action])
-        return reply(404, { error: "Handlingen findes ikke." });
+        return reply(404, { error: "Action not found." });
       const result = await store.transact((state) =>
         operations[action](state, body, actor),
       );
@@ -299,14 +305,14 @@ export function createHandler({
       if (e instanceof SyntaxError)
         return reply(400, {
           code: "invalid_json",
-          error: "Kunne ikke læse data.",
+          error: "Could not read the data.",
         });
       if (e.status) return reply(e.status, { code: e.code, error: e.message });
       console.error("Casting Admin request failed:", e.code || e.name);
       return reply(500, {
         code: "server_error",
         error:
-          "Kunne ikke gemme eller hente data. Prøv igen; sagen er ikke markeret som udført.",
+          "Could not save or retrieve data. Try again; the packet has not been marked as executed.",
       });
     }
   };

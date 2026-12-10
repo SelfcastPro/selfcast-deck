@@ -91,10 +91,11 @@ for (const filename of [
       id,
       at: a.recorded_at,
       sourceFile: filename,
-      description: "Maria har godkendt intern klargøring / skjult rollekladde.",
+      description:
+        "Maria has approved internal preparation / a hidden role draft.",
       scope:
         a.existing_execution_scope ||
-        "Skjult rollekladde til gennemgang. Ikke kundemail eller live-publicering.",
+        "Hidden role draft for review. Not a client email or live publication.",
       humanMessage: a.human_message,
     });
 }
@@ -187,7 +188,7 @@ for (const r of records) {
     nextAction:
       roles.find((x) => x.next_internal_action)?.next_internal_action ||
       t?.priority.concrete_internal_clarification ||
-      "Afklar de åbne punkter i briefet.",
+      "Resolve the open questions in the brief.",
     priorApprovals: earlierApprovals.filter((x) => x.id === r.id),
     candidates: [],
   });
@@ -208,7 +209,7 @@ for (const role of registry.roles) {
       brief: role.title,
       fee: "Se original produktion",
       sourceLabel: "Eksisterende lokalt rolleregister",
-      sources: [{ url: role.role_url, label: "Rolle på Selfcast" }],
+      sources: [{ url: role.role_url, label: "Role on Selfcast" }],
       candidates: [],
       openIssues: [],
       nextAction:
@@ -256,7 +257,7 @@ for (const partner of contacts.existing_partner_excluded_from_new_leads || [])
     roles: [],
     candidates: [],
     openIssues: [],
-    nextAction: "Følg det eksisterende samarbejde. Ingen opsøgende kontakt.",
+    nextAction: "Follow the existing partnership. No unsolicited contact.",
   });
 const media = [];
 for (const p of board.productions || []) {
@@ -301,7 +302,7 @@ for (const p of board.productions || []) {
   }
   // Keep the source labels separate: a platform deadline is not a customer deadline.
   target.platformDeadlineText = p.deadline;
-  target.nextAction = "Gennemgå talentmateriale og den konkrete beskedpakke.";
+  target.nextAction = "Review talent material and the specific message packet.";
   const match = p.deadline?.match(
     /(\d{1,2})\.\s*december.*?kl\.\s*(\d{1,2})(?:[.:](\d{2}))?/i,
   );
@@ -313,7 +314,7 @@ for (const p of board.productions || []) {
       "Eksisterende screeningpakke; platformens frist, ikke verificeret kundebeslutningsfrist.";
   }
 }
-const coverage = `${records.length} researchbriefs og ${registry.roles.length} kendte roller importeret fra lokale arbejdsregistre. Hele Selfcasts live- og historikdatabase er endnu ikke forbundet.`;
+const coverage = `${records.length} research briefs and ${registry.roles.length} known roles imported from local working registers. The full Selfcast live and historical database is not connected yet.`;
 for (let i = 0; i < productions.length; i += 15)
   await call("ingest", {
     productions: productions.slice(i, i + 15),
@@ -324,7 +325,7 @@ for (let i = 0; i < media.length; i += 2)
   await call("ingest", {
     productions: [],
     media: media.slice(i, i + 2),
-    sourceLabel: "Beskyttede billeder fra eksisterende screeningpakke",
+    sourceLabel: "Protected images from the existing screening packet",
     coverage,
   });
 let submitted = 0;
@@ -341,11 +342,11 @@ for (const m of messages) {
     id: "screening-message-" + m.id,
     productionId: group,
     type: "talent_message",
-    title: `Besked til ${m.recipient}`,
+    title: `Message to ${m.recipient}`,
     payload: {
       sender: m.sender_proposal,
       recipients: [email || m.recipient],
-      subject: "Materiale til din casting",
+      subject: "Material for your casting",
       body: m.body,
       accountId: role?.producer_account_id_observed,
       accountOwnershipVerified:
@@ -355,9 +356,9 @@ for (const m of messages) {
       readinessBlockers: m.prior_contact_checked
         ? []
         : [
-            "Tidligere kontakt og den faktiske sendevej skal kontrolleres før afsendelse.",
+            "Previous contact and the actual sending route must be checked before sending.",
           ],
-      dueLabel: "Internt forslag til svartid",
+      dueLabel: "Internal suggested response time",
       summary: m.need,
       route: m.route,
     },
@@ -404,7 +405,7 @@ for (const p of board.productions || []) {
     id: "screening-client-" + p.key,
     productionId: group,
     type: "customer_email",
-    title: "Kundeudvalg & kundemail",
+    title: "Client selection & client email",
     payload: {
       sender: p.sender,
       recipients: p.recipient ? [p.recipient] : [],
