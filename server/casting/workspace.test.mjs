@@ -248,6 +248,36 @@ describe("Finding castings and leaving notes", () => {
     );
     dom.window.close();
   });
+  it("keeps an unsaved email revision intact when sending a note", async () => {
+    const dom = await workspace(),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    d.querySelector("[data-edit]").click();
+    d.querySelector("#edit-recipients").value = "internal@example.test";
+    d.querySelector("#edit-subject").value = "My unsaved subject";
+    d.querySelector("#edit-body").value = "My unsaved message";
+    d.querySelector('[data-selection-id="T1"]').checked = false;
+    d.querySelector('[data-selection-id="T2"]').checked = true;
+    d.querySelector("#decision-note").value =
+      "Please check the message before I save it";
+    d.querySelector("#decision-note").dispatchEvent(
+      new dom.window.Event("input", { bubbles: true }),
+    );
+    d.querySelector('[data-instruction-source="decision"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(dom.calls).toHaveLength(1);
+    expect(dom.calls[0].url).toContain("action=instruction");
+    expect(d.querySelector("#edit-recipients").value).toBe(
+      "internal@example.test",
+    );
+    expect(d.querySelector("#edit-subject").value).toBe("My unsaved subject");
+    expect(d.querySelector("#edit-body").value).toBe("My unsaved message");
+    expect(d.querySelector('[data-selection-id="T1"]').checked).toBe(false);
+    expect(d.querySelector('[data-selection-id="T2"]').checked).toBe(true);
+    expect(d.querySelector("#decision-note").value).toBe("");
+    dom.window.close();
+  });
   it("preserves a note when switching away from the approval", async () => {
     const dom = await workspace(),
       d = dom.window.document;
