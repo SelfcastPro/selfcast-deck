@@ -629,7 +629,7 @@ document.addEventListener("click", async (e) => {
     if (!body) return toast("Write a message for Codex first.", true);
     busy = true;
     try {
-      await api("instruction", {
+      const saved = await api("instruction", {
         productionId: selectedId,
         contextRequestId: selectedRequestId,
         contextExpectedRevision: findRequest()?.revision,
@@ -639,8 +639,25 @@ document.addEventListener("click", async (e) => {
           !fromDecision && ($("#client-email-reported")?.checked || false),
       });
       if ((drafts.get(draftKey) || "").trim() === body) drafts.delete(draftKey);
-      if (fromDecision && !edit && instructionKey() === draftKey) tab = "codex";
-      await refresh();
+      if (edit) {
+        // Refreshing the dialog here would discard an unsaved email revision.
+        // Merge only the saved note; keep the draft and its revision snapshot intact.
+        const note = saved.result;
+        if (note?.id)
+          state.instructions = [
+            ...(state.instructions || []).filter((n) => n.id !== note.id),
+            note,
+          ];
+        if (
+          fromDecision &&
+          instructionKey() === draftKey &&
+          $("#decision-note")?.value.trim() === body
+        )
+          $("#decision-note").value = "";
+      } else {
+        if (fromDecision && instructionKey() === draftKey) tab = "codex";
+        await refresh();
+      }
       toast("Note saved on this case for Codex.");
     } catch (error) {
       toast(error.message, true);
