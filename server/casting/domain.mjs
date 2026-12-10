@@ -850,8 +850,34 @@ export function executeTransition(
 export function reviewActivityHash(state, productionId) {
   const { importedAt, workspaceSelection, internalArchive, ...production } =
     state.productions[productionId];
+  const requests = Object.values(state.requests).filter(
+    (r) => r.productionId === productionId,
+  );
+  const sources = new Set();
+  const collect = (value) => {
+    if (
+      typeof value === "string" &&
+      Object.hasOwn(state.translations || {}, value)
+    )
+      sources.add(value);
+    else if (value && typeof value === "object")
+      for (const item of Object.values(value)) collect(item);
+  };
+  collect(production);
+  collect(requests);
+  const translations = Object.fromEntries(
+    [...sources].sort().map((source) => [source, state.translations[source]]),
+  );
+  const introductions = Object.fromEntries(
+    (production.candidates || []).map((c) => [
+      c.talentId,
+      state.profileIntros?.[c.talentId] || null,
+    ]),
+  );
   return fingerprint({
     production,
+    translations,
+    introductions,
     requests: Object.values(state.requests)
       .filter((r) => r.productionId === productionId)
       .map((r) => ({

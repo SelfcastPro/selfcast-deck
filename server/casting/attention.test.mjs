@@ -7,6 +7,7 @@ import {
   reviewActivity,
   reviewActivityHash,
   instruction,
+  prepare,
 } from "./domain.mjs";
 const admin = { role: "admin", name: "Maria" },
   worker = { role: "worker", name: "Codex" };
@@ -131,5 +132,84 @@ describe("Personal review activity", () => {
       ),
     ).toThrow(/personal login/);
     expect(s.reviewMarkers).toBeUndefined();
+  });
+});
+
+describe("Prepared content review activity", () => {
+  it("reactivates relevant translations and introductions without flagging unrelated castings", () => {
+    const s = fixture();
+    ingest(
+      s,
+      {
+        productions: [
+          {
+            ...s.productions.P1,
+            candidates: [
+              {
+                talentId: "T1",
+                profile_url: "https://producer.selfcast.com/talent/T1",
+              },
+            ],
+          },
+          {
+            id: "P2",
+            title: "Other casting",
+            stage: "draft",
+            candidates: [
+              {
+                talentId: "T2",
+                profile_url: "https://producer.selfcast.com/talent/T2",
+              },
+            ],
+          },
+        ],
+      },
+      worker,
+    );
+    mark(s);
+    const loadedHash = reviewActivityHash(s, "P1");
+    prepare(
+      s,
+      { translations: [{ source: "Casting", english: "Casting in English" }] },
+      worker,
+    );
+    expect(reviewActivity(s, "P1").needsAttention).toBe(true);
+    expect(() =>
+      markReviewed(
+        s,
+        { productionId: "P1", expectedActivityHash: loadedHash },
+        admin,
+      ),
+    ).toThrow(/new update/);
+    mark(s);
+    prepare(
+      s,
+      {
+        translations: [{ source: "Other casting", english: "Another casting" }],
+        profileIntros: [
+          {
+            talentId: "T2",
+            profileUrl: "https://producer.selfcast.com/talent/T2",
+            body: "A relevant introduction.",
+          },
+        ],
+      },
+      worker,
+    );
+    expect(reviewActivity(s, "P1").needsAttention).toBe(false);
+    prepare(
+      s,
+      {
+        profileIntros: [
+          {
+            talentId: "T1",
+            profileUrl: "https://producer.selfcast.com/talent/T1",
+            body: "Updated talent introduction.",
+          },
+        ],
+      },
+      worker,
+    );
+    expect(reviewActivity(s, "P1").needsAttention).toBe(true);
   });
 });
