@@ -1,4 +1,10 @@
 {
+  "redirects": [
+    { "source": "/deckroles/:path*", "destination": "/", "permanent": false },
+    { "source": "/talentdeck/:path*", "destination": "/", "permanent": false },
+    { "source": "/radar/:path*", "destination": "/", "permanent": false },
+    { "source": "/talentscout/:path*", "destination": "/", "permanent": false }
+  ],
   "headers": [
     {
       "source": "/admin/casting/(.*)",
