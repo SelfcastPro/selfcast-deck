@@ -13,6 +13,7 @@ const files = [
   "outputs/casting-research-europe-20261209/kontaktmails-alle-castingfund-20261210.json",
   "outputs/casting-research-europe-20261209/screening-research-handoff-20261210.json",
   "outputs/casting-followup-20261209/role-registry.json",
+  "outputs/casting-followup-20261209/screening/role-visual-register.json",
   "outputs/casting-followup-20261209/screening/first-delivery-20261210/board-data.json",
   "outputs/casting-followup-20261209/screening/first-delivery-20261210/talent-messages.json",
   "outputs/casting-followup-20261209/screening/first-delivery-20261210/proposed-actions.json",

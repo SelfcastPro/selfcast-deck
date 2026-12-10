@@ -74,6 +74,36 @@ const board = read(resolve(boardDir, "board-data.json"), {
   productions: [],
   candidates: [],
 });
+const roleVisuals = read(
+  resolve(
+    root,
+    "outputs/casting-followup-20261209/screening/role-visual-register.json",
+  ),
+  { records: [] },
+);
+const visualByRole = new Map(roleVisuals.records.map((r) => [r.roleId, r]));
+function platformRole(role) {
+  const v = visualByRole.get(role.role_id) || {};
+  return {
+    id: role.role_id,
+    url: v.roleUrl || role.role_url,
+    title: role.title,
+    accountId: role.producer_account_id_observed,
+    productionId: role.production_id,
+    liveVerifiedAt: role.last_live_review_at || null,
+    productionName: v.productionName || role.production_title || null,
+    producerName: v.producerName || role.producer_account_name_verified || null,
+    roleName: v.roleName || role.current_ui_title || role.title,
+    identityObservedAt: v.verifiedAt || v.identityObservedAt || null,
+    ...(v.coverUrl
+      ? {
+          coverUrl: v.coverUrl,
+          coverVerifiedAt: v.coverVerifiedAt || v.verifiedAt,
+          coverSource: v.coverSource || v.source,
+        }
+      : {}),
+  };
+}
 const messages = read(resolve(boardDir, "talent-messages.json"), []);
 const statusActions = read(resolve(boardDir, "proposed-actions.json"), []);
 const roleToGroup = new Map(),
@@ -119,14 +149,7 @@ for (const r of records) {
       : roles.length
         ? "unknown"
         : "research";
-  const mapped = roles.map((x) => ({
-    id: x.role_id,
-    url: x.role_url,
-    title: x.title,
-    accountId: x.producer_account_id_observed,
-    productionId: x.production_id,
-    liveVerifiedAt: x.last_live_review_at || null,
-  }));
+  const mapped = roles.map(platformRole);
   for (const d of ds)
     if (d.role_url && !mapped.some((x) => x.url === d.role_url))
       mapped.push({
@@ -209,7 +232,7 @@ for (const role of registry.roles) {
       brief: role.title,
       fee: "Se original produktion",
       sourceLabel: "Eksisterende lokalt rolleregister",
-      sources: [{ url: role.role_url, label: "Role on Selfcast" }],
+      sources: [{ url: v.roleUrl || role.role_url, label: "Role on Selfcast" }],
       candidates: [],
       openIssues: [],
       nextAction:
@@ -217,13 +240,7 @@ for (const role of registry.roles) {
     };
     productions.push(p);
   }
-  p.roles.push({
-    id: role.role_id,
-    url: role.role_url,
-    title: role.title,
-    accountId: role.producer_account_id_observed,
-    productionId: role.production_id,
-  });
+  p.roles.push(platformRole(role));
   roleToGroup.set(role.role_id, group);
   if (role.current_live_open_status_verified && role.last_live_review_at) {
     p.stage = "live";
