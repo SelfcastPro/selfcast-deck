@@ -275,8 +275,9 @@ for (const p of board.productions || []) {
       hasRequestedMaterial:
         c.has_requested_material === true || c.requested_material_count > 0,
       materialVerifiedAt: c.candidate_material_url
-        ? c.observed_on || board.recorded_at
+        ? c.material_verified_at || c.observed_on || board.recorded_at
         : null,
+      ...(c.portrait_evidence ? { portraitEvidence: c.portrait_evidence } : {}),
       location: c.location,
       status: c.status,
       match: c.match,
@@ -417,6 +418,9 @@ for (const p of board.productions || []) {
       recipients: p.recipient ? [p.recipient] : [],
       subject: p.subject,
       body: p.mail_draft,
+      ...(p.email_presentation
+        ? { emailPresentation: p.email_presentation }
+        : {}),
       accountId: p.account_id,
       accountOwnershipVerified: true,
       roleIds: [p.role_id],

@@ -102,6 +102,15 @@ export function ingest(state, body, actor) {
         "Live status requires a specific source and verification time.",
       );
     const prior = own(state.productions, p.id) ? state.productions[p.id] : null;
+    if (
+      body.expectedProductionHashes?.[p.id] &&
+      fingerprint(prior) !== body.expectedProductionHashes[p.id]
+    )
+      fail(
+        "stale_production",
+        "This production changed during preparation. Read it again before importing.",
+        409,
+      );
     if (prior?.doNotContact && p.doNotContact !== true)
       fail(
         "protected_contact_flag",
