@@ -1,19 +1,218 @@
 <!doctype html>
 <html lang="da">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Casting Admin · Selfcast Pro</title><link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head>
-<body>
-<section id="login-view" class="login-view" hidden>
-  <div class="login-art"><div class="brand"><img src="mark.svg" alt=""><span>SELFCAST<span class="brand-pro">PRO</span></span></div><div><span class="eyebrow">DIT CASTINGARBEJDE. SAMLET.</span><h1>Plads til de<br>gode beslutninger.</h1><p>Produktioner, talenter og næste handling.<br>Et roligt overblik over det hele.</p><div class="login-shapes"><span></span><span></span><span></span></div></div><small>Casting Admin · Selfcast Pro</small></div>
-  <div class="login-panel"><form id="login-form"><span class="eyebrow">VELKOMMEN TILBAGE</span><h2>Åbn dit arbejdsbord</h2><p>Dit personlige overblik venter på dig.</p><label>Mail<input name="email" type="email" autocomplete="username" required placeholder="Din mailadresse"></label><label>Adgangskode<input name="password" type="password" autocomplete="current-password" required placeholder="Din adgangskode"></label><button class="button primary" type="submit">Log ind <span aria-hidden="true">↗</span></button><p class="error" id="login-error" role="alert"></p></form></div>
-</section>
-<div id="app" class="app" hidden>
-  <aside class="sidebar"><a href="/admin/casting/" class="brand"><img src="mark.svg" alt=""><span>SELFCAST<span class="brand-pro">PRO</span></span></a><div class="workspace-label">CASTING WORKSPACE</div><nav id="navigation" aria-label="Arbejdsområder"><button data-view="overview" class="nav-item active"><span data-icon="grid"></span>Overblik</button><button data-view="pending" class="nav-item"><span data-icon="check"></span>Til godkendelse<span id="nav-count" class="nav-count">0</span></button><button data-view="all" class="nav-item"><span data-icon="film"></span>Alle produktioner</button><button data-view="live" class="nav-item"><span data-icon="radio"></span>Live</button><button data-view="archive" class="nav-item"><span data-icon="archive"></span>Arkiv & historik</button></nav><div class="sidebar-note"><span class="connection-dot"></span><strong>Codex-kø</strong><p id="sync-label">Henter forbindelse…</p><button id="refresh" class="text-button">Opdatér overblik ↻</button></div><div class="sidebar-person"><span class="avatar">M</span><div><strong>Maria</strong><small>Dit arbejdsbord</small></div><button id="logout" aria-label="Log ud" title="Log ud">↗</button></div></aside>
-  <main><header class="topbar"><div class="breadcrumb">Selfcast Pro <span>/</span> Casting Admin</div><label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Find en produktion…" aria-label="Søg produktioner"></label><time id="today"></time><button id="mobile-nav" class="icon-button" aria-label="Vis navigation"><span data-icon="grid"></span></button></header>
-    <div class="content"><section class="hero"><div class="hero-copy"><span class="eyebrow"><span class="tiny-dot"></span> DIT DAGLIGE OVERBLIK</span><h1>Godt at se dig, Maria.</h1><p id="hero-description">Her er det, der har brug for dit blik.</p><button class="button dark" id="start-review">Gå til godkendelser <span aria-hidden="true">↗</span></button><div class="hero-caption"><span data-icon="shield"></span> Dine beslutninger bliver gemt med sagen.</div></div><div class="hero-art" aria-hidden="true"><div class="art-label">MADE FOR THE NEXT SCENE</div><div class="film-frame"><div class="film-lines"></div><div class="clapper-top"></div><span class="scene-number">SC<span>01</span></span><div class="frame-word">A good<br><em>casting day.</em></div><div class="frame-bottom">SELFCAST PRO <span>● REC</span></div></div><div class="floating-tag"><span class="green-dot"></span> Overblik giver overskud.</div><div class="orbit"></div></div></section>
-    <section class="stats" aria-label="Status"><button class="stat" data-view="pending"><span class="stat-icon coral" data-icon="check"></span><div><span class="stat-label">Til godkendelse</span><strong id="stat-pending">—</strong><small>Konkrete beslutninger</small></div><span class="stat-arrow">↗</span></button><button class="stat" data-view="live"><span class="stat-icon sage" data-icon="radio"></span><div><span class="stat-label">Verificeret live</span><strong id="stat-live">—</strong><small>Senest dokumenterede status</small></div><span class="stat-arrow">↗</span></button><button class="stat" data-view="all"><span class="stat-icon lilac" data-icon="film"></span><div><span class="stat-label">Produktioner & briefs</span><strong id="stat-all">—</strong><small>Samlet i dit arbejdsbord</small></div><span class="stat-arrow">↗</span></button></section>
-    <div id="notice" class="notice" hidden></div><section class="production-area"><div class="section-heading"><div><span class="eyebrow" id="section-kicker">DIT ARBEJDSBORD</span><h2 id="section-title">Næste gode beslutning</h2></div><div class="view-controls"><select id="sort" aria-label="Sortér produktioner"><option value="priority">Næste handling først</option><option value="deadline">Deadline først</option><option value="title">Produktion A–Å</option></select><span id="result-count" class="result-count"></span></div></div><div class="filters" id="filters"><button data-view="overview" class="active">Overblik</button><button data-view="pending">Til godkendelse</button><button data-view="live">Live</button><button data-view="draft">Kladder & research</button><button data-view="all">Alle</button><button data-view="archive">Historik</button></div><div class="production-grid" id="production-grid"></div><button id="load-more" class="button more" hidden>Vis flere produktioner</button><div id="empty" class="empty" hidden></div></section><footer id="coverage"></footer></div>
-  </main>
-</div>
-<dialog id="production-dialog" class="production-dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Casting Admin · Selfcast Pro</title>
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <section id="login-view" class="login-view" hidden>
+      <div class="login-art">
+        <div class="brand">
+          <img src="mark.svg" alt="" /><span
+            >SELFCAST<span class="brand-pro">PRO</span></span
+          >
+        </div>
+        <div>
+          <span class="eyebrow">DIT CASTINGARBEJDE. SAMLET.</span>
+          <h1>Plads til de<br />gode beslutninger.</h1>
+          <p>
+            Produktioner, talenter og næste handling.<br />Et roligt overblik
+            over det hele.
+          </p>
+          <div class="login-shapes">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+        <small>Casting Admin · Selfcast Pro</small>
+      </div>
+      <div class="login-panel">
+        <form id="login-form">
+          <span class="eyebrow">VELKOMMEN TILBAGE</span>
+          <h2>Åbn dit arbejdsbord</h2>
+          <p>Dit personlige overblik venter på dig.</p>
+          <label
+            >Mail<input
+              name="email"
+              type="email"
+              autocomplete="username"
+              required
+              placeholder="Din mailadresse" /></label
+          ><label
+            >Adgangskode<input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              placeholder="Din adgangskode" /></label
+          ><button class="button primary" type="submit">
+            Log ind <span aria-hidden="true">↗</span>
+          </button>
+          <p class="error" id="login-error" role="alert"></p>
+        </form>
+      </div>
+    </section>
+    <div id="app" class="app" hidden>
+      <aside class="sidebar">
+        <a href="/admin/casting/" class="brand"
+          ><img src="mark.svg" alt="" /><span
+            >SELFCAST<span class="brand-pro">PRO</span></span
+          ></a
+        >
+        <div class="workspace-label">CASTING WORKSPACE</div>
+        <nav id="navigation" aria-label="Arbejdsområder">
+          <button data-view="overview" class="nav-item active">
+            <span data-icon="grid"></span>Overblik</button
+          ><button data-view="pending" class="nav-item">
+            <span data-icon="check"></span>Til godkendelse<span
+              id="nav-count"
+              class="nav-count"
+              >0</span
+            ></button
+          ><button data-view="all" class="nav-item">
+            <span data-icon="film"></span>Alle produktioner</button
+          ><button data-view="live" class="nav-item">
+            <span data-icon="radio"></span>Live</button
+          ><button data-view="archive" class="nav-item">
+            <span data-icon="archive"></span>Arkiv & historik
+          </button>
+        </nav>
+        <div class="sidebar-note">
+          <span class="connection-dot"></span><strong>Codex-kø</strong>
+          <p id="sync-label">Henter forbindelse…</p>
+          <button id="refresh" class="text-button">Opdatér overblik ↻</button>
+        </div>
+        <div class="sidebar-person">
+          <span class="avatar">M</span>
+          <div><strong>Maria</strong><small>Dit arbejdsbord</small></div>
+          <button id="logout" aria-label="Log ud" title="Log ud">↗</button>
+        </div>
+      </aside>
+      <main>
+        <header class="topbar">
+          <div class="breadcrumb">
+            Selfcast Pro <span>/</span> Casting Admin
+          </div>
+          <label class="search"
+            ><span data-icon="search"></span
+            ><input
+              id="search"
+              type="search"
+              placeholder="Find en produktion…"
+              aria-label="Søg produktioner" /></label
+          ><time id="today"></time
+          ><button
+            id="mobile-nav"
+            class="icon-button"
+            aria-label="Vis navigation"
+          >
+            <span data-icon="grid"></span>
+          </button>
+        </header>
+        <div class="content">
+          <section class="hero">
+            <div class="hero-copy">
+              <span class="eyebrow"
+                ><span class="tiny-dot"></span> DIT DAGLIGE OVERBLIK</span
+              >
+              <h1>Godt at se dig, Maria.</h1>
+              <p id="hero-description">
+                Her er det, der har brug for dit blik.
+              </p>
+              <button class="button dark" id="start-review">
+                Gå til godkendelser <span aria-hidden="true">↗</span>
+              </button>
+              <div class="hero-caption">
+                <span data-icon="shield"></span> Dine beslutninger bliver gemt
+                med sagen.
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="art-label">MADE FOR THE NEXT SCENE</div>
+              <div class="film-frame">
+                <div class="film-lines"></div>
+                <div class="clapper-top"></div>
+                <span class="scene-number">SC<span>01</span></span>
+                <div class="frame-word">A good<br /><em>casting day.</em></div>
+                <div class="frame-bottom">SELFCAST PRO <span>● REC</span></div>
+              </div>
+              <div class="floating-tag">
+                <span class="green-dot"></span> Overblik giver overskud.
+              </div>
+              <div class="orbit"></div>
+            </div>
+          </section>
+          <section class="stats" aria-label="Status">
+            <button class="stat" data-view="pending">
+              <span class="stat-icon coral" data-icon="check"></span>
+              <div>
+                <span class="stat-label">Til godkendelse</span
+                ><strong id="stat-pending">—</strong
+                ><small>Konkrete beslutninger</small>
+              </div>
+              <span class="stat-arrow">↗</span></button
+            ><button class="stat" data-view="live">
+              <span class="stat-icon sage" data-icon="radio"></span>
+              <div>
+                <span class="stat-label">Verificeret live</span
+                ><strong id="stat-live">—</strong
+                ><small>Senest dokumenterede status</small>
+              </div>
+              <span class="stat-arrow">↗</span></button
+            ><button class="stat" data-view="all">
+              <span class="stat-icon lilac" data-icon="film"></span>
+              <div>
+                <span class="stat-label">Produktioner & briefs</span
+                ><strong id="stat-all">—</strong
+                ><small>Samlet i dit arbejdsbord</small>
+              </div>
+              <span class="stat-arrow">↗</span>
+            </button>
+          </section>
+          <div id="notice" class="notice" hidden></div>
+          <section class="production-area">
+            <div class="section-heading">
+              <div>
+                <span class="eyebrow" id="section-kicker">DIT ARBEJDSBORD</span>
+                <h2 id="section-title">Næste gode beslutning</h2>
+              </div>
+              <div class="view-controls">
+                <select id="sort" aria-label="Sortér produktioner">
+                  <option value="priority">Næste handling først</option>
+                  <option value="deadline">Deadline først</option>
+                  <option value="title">Produktion A–Å</option></select
+                ><span id="result-count" class="result-count"></span>
+              </div>
+            </div>
+            <div class="filters" id="filters">
+              <button data-view="overview" class="active">Overblik</button
+              ><button data-view="pending">Til godkendelse</button
+              ><button data-view="live">Live</button
+              ><button data-view="draft">Kladder & research</button
+              ><button data-view="all">Alle</button
+              ><button data-view="archive">Historik</button>
+            </div>
+            <div class="production-grid" id="production-grid"></div>
+            <button id="load-more" class="button more" hidden>
+              Vis flere produktioner
+            </button>
+            <div id="empty" class="empty" hidden></div>
+          </section>
+          <footer id="coverage"></footer>
+        </div>
+      </main>
+    </div>
+    <dialog
+      id="production-dialog"
+      class="production-dialog"
+      aria-labelledby="dialog-title"
+    >
+      <div id="dialog-content"></div>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
