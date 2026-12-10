@@ -256,6 +256,104 @@ describe("Private admin API", () => {
       (await post("selection", { ...body, talentIds: [] }, cookie)).status,
     ).toBe(409);
   });
+  it("records a personal action only against the seen snapshot and reopens attention on Codex updates", async () => {
+    const token = { Authorization: "Bearer " + env.CASTING_WORKER_TOKEN },
+      cookie = {
+        Cookie: "casting_session=" + issueSession(env.CASTING_ADMIN_EMAIL, env),
+      };
+    await post(
+      "ingest",
+      { productions: [{ id: "P1", title: "Casting", stage: "draft" }] },
+      token,
+    );
+    await post(
+      "submit",
+      {
+        id: "R1",
+        productionId: "P1",
+        title: "Review",
+        type: "internal_note",
+        payload: { body: "First" },
+      },
+      token,
+    );
+    let state = await (await get("state", token)).json();
+    const first = state.reviewActivity.P1.activityHash;
+    expect(state.reviewActivity.P1.needsAttention).toBe(true);
+    const saved = await post(
+      "instruction",
+      {
+        productionId: "P1",
+        body: "Please prepare the next step",
+        reviewActivityHash: first,
+      },
+      cookie,
+    );
+    expect((await saved.json()).reviewActivity.P1.needsAttention).toBe(false);
+    state = await (await get("state", token)).json();
+    expect(state.requests[0].status).toBe("pending");
+    const stale = state.reviewActivity.P1.activityHash;
+    await post(
+      "submit",
+      {
+        id: "R2",
+        productionId: "P1",
+        title: "New review",
+        type: "internal_note",
+        payload: { body: "New" },
+      },
+      token,
+    );
+    // A personal note against old content is saved but cannot hide newer Codex work.
+    await post(
+      "instruction",
+      {
+        productionId: "P1",
+        body: "An old-view note",
+        reviewActivityHash: stale,
+      },
+      cookie,
+    );
+    state = await (await get("state", token)).json();
+    expect(state.reviewActivity.P1.needsAttention).toBe(true);
+    expect(
+      (
+        await post(
+          "review",
+          { productionId: "P1", expectedActivityHash: stale },
+          cookie,
+        )
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await post(
+          "review",
+          {
+            productionId: "P1",
+            expectedActivityHash: state.reviewActivity.P1.activityHash,
+          },
+          token,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          "review",
+          {
+            productionId: "P1",
+            expectedActivityHash: state.reviewActivity.P1.activityHash,
+          },
+          cookie,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await (await get("state", token)).json()).reviewActivity.P1
+        .needsAttention,
+    ).toBe(false);
+  });
   it("persists rate limiting and never exposes the failure data", async () => {
     for (let i = 0; i < 5; i++)
       expect(

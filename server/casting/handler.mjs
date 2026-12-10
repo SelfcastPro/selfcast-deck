@@ -23,6 +23,9 @@ import {
   prepare,
   instruction,
   saveTalentSelection,
+  markReviewed,
+  reviewActivity,
+  reviewActivityHash,
 } from "./domain.mjs";
 
 export function createHandler({
@@ -72,6 +75,7 @@ export function createHandler({
         "prepare",
         "instruction",
         "selection",
+        "review",
       ];
       if (mutationActions.includes(action) && req.method !== "POST")
         return reply(405, { error: "This action requires POST." });
@@ -337,6 +341,7 @@ export function createHandler({
       }
       const operations = {
         selection: saveTalentSelection,
+        review: markReviewed,
         prepare,
         instruction,
         ingest,
@@ -349,10 +354,50 @@ export function createHandler({
       };
       if (!operations[action])
         return reply(404, { error: "Action not found." });
-      const result = await store.transact((state) =>
-        operations[action](state, body, actor),
-      );
-      return reply(200, { ok: true, result });
+      const response = await store.transact((state) => {
+        const productionId = ["revise", "decision", "execution"].includes(
+          action,
+        )
+          ? state.requests[body.id]?.productionId
+          : action === "archive"
+            ? body.id
+            : body.productionId;
+        const track =
+          actor.role === "admin" &&
+          [
+            "instruction",
+            "selection",
+            "revise",
+            "decision",
+            "archive",
+          ].includes(action) &&
+          productionId &&
+          Object.hasOwn(state.productions, productionId) &&
+          body.reviewActivityHash === reviewActivityHash(state, productionId);
+        const operation = operations[action](state, body, actor);
+        if (track) {
+          const reviewed = markReviewed(
+            state,
+            {
+              productionId,
+              expectedActivityHash: reviewActivityHash(state, productionId),
+            },
+            actor,
+          );
+          operation.events.push(...reviewed.events);
+        }
+        return {
+          result: {
+            result: operation.result,
+            reviewActivity:
+              productionId && Object.hasOwn(state.productions, productionId)
+                ? { [productionId]: reviewActivity(state, productionId) }
+                : {},
+          },
+          events: operation.events,
+        };
+      });
+      return reply(200, { ok: true, ...response });
     } catch (e) {
       if (e instanceof SyntaxError)
         return reply(400, {

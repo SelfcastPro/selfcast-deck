@@ -2172,3 +2172,86 @@ footer {
   margin-top: 16px;
   z-index: 1;
 }
+
+/* Red signals a new snapshot; neutral preserves already handled work. */
+.production-card.has-new-action {
+  border-color: #e2a5a1;
+}
+.review-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 650;
+}
+.review-badge.is-new {
+  background: #fbe8e6;
+  color: #a53832;
+}
+.review-badge.is-handled {
+  background: #edf0eb;
+  color: #667363;
+}
+.review-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #dfe5dc;
+  background: #eef1eb;
+  border-radius: 10px;
+  margin-bottom: 18px;
+}
+.review-status strong,
+.review-status small {
+  display: block;
+}
+.review-status strong {
+  font-size: 13px;
+}
+.review-status small {
+  font-size: 11px;
+  color: #6b796b;
+  margin-top: 3px;
+}
+.review-status.needs-attention {
+  background: #fff0ee;
+  border-color: #ecc1bc;
+  color: #963b34;
+}
+.review-status .button {
+  font-size: 11px;
+  padding: 9px 12px;
+  white-space: nowrap;
+}
+.dialog-tabs button.has-new-action:not(.active) {
+  color: #b64136;
+}
+.dialog-tabs button.has-new-action::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #cf5146;
+}
+@media (max-width: 700px) {
+  .review-status {
+    flex-wrap: wrap;
+  }
+}
+
+.production-card.has-new-action .next-action {
+  color: #a53832;
+}
+.no-new-approval #start-review {
+  background: #e9eee6;
+  color: #4c6050;
+}
+.no-new-approval #nav-count {
+  background: #e2e8de;
+  color: #61715f;
+}
