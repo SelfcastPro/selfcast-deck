@@ -90,7 +90,7 @@ const stageNames = {
   archived: "Archived in admin",
 };
 let state = { productions: [], requests: [] },
-  view = "overview",
+  view = new URLSearchParams(location.search).get("view") === "pending" ? "pending" : "overview",
   limit = 18,
   selectedId = null,
   selectedRequestId = null,
