@@ -116,7 +116,7 @@ function reviewStatusPanel(p) {
   const activity = state.reviewActivity?.[p.id],
     fresh = needsAttention(p);
   if (!activity?.handledAt && !fresh) return "";
-  return `<section class="review-status ${fresh ? "needs-attention" : "is-handled"}" aria-label="Review activity"><div><strong>${fresh ? "New or updated · your review is needed" : "Your action is recorded"}</strong><small>${fresh ? "New content from Codex is highlighted until you take action." : `Waiting for the next update${activity?.handledAt ? " · " + dateLabel(activity.handledAt) : ""}`}</small></div>${fresh ? '<button class="button outline" data-mark-reviewed>Mark as reviewed</button>' : ""}</section>`;
+  return `<section class="review-status ${fresh ? "needs-attention" : "is-handled"}" aria-label="Review activity"><div><strong>${fresh ? "New or updated · your review is needed" : "Your action is recorded"}</strong><small>${fresh ? "New content from Codex is highlighted until you take action." : `Waiting for the next update${activity?.handledAt ? " · " + dateLabel(activity.handledAt) : ""}`}</small></div>${fresh ? `<button class="button outline" data-mark-reviewed ${edit ? 'disabled title="Save your email edits first"' : ""}>Mark as reviewed</button>` : ""}</section>`;
 }
 
 // A real client reply awaiting a matching review takes priority over an earlier sent-email report.
@@ -342,8 +342,21 @@ async function api(action, body) {
     e.code = data.code;
     throw e;
   }
-  if (data.reviewActivity) {
-    state.reviewActivity = { ...state.reviewActivity, ...data.reviewActivity };
+  if (data.reviewActivity && action !== "state") {
+    const updates = Object.fromEntries(
+      Object.entries(data.reviewActivity).map(([id, activity]) => [
+        id,
+        activity.needsAttention
+          ? {
+              ...activity,
+              activityHash: state.reviewActivity?.[id]?.activityHash,
+            }
+          : activity,
+      ]),
+    );
+    // New attention may refer to content not loaded while an email is being edited.
+    // Only a state refresh can adopt that newer snapshot's review hash.
+    state.reviewActivity = { ...state.reviewActivity, ...updates };
     const production = findProduction(),
       panel = document.querySelector(".review-status");
     if (production && panel) panel.outerHTML = reviewStatusPanel(production);
@@ -798,7 +811,7 @@ function renderDialog() {
 document.addEventListener("click", async (e) => {
   const p = findProduction();
   if (e.target.closest("[data-mark-reviewed]")) {
-    if (busy) return;
+    if (busy || edit) return;
     busy = true;
     try {
       await api("review", {
@@ -808,6 +821,7 @@ document.addEventListener("click", async (e) => {
       await refresh();
       toast("Review recorded. Draft approvals are unchanged.");
     } catch (error) {
+      if (error.code === "stale_activity") await refresh();
       toast(error.message, true);
     } finally {
       busy = false;

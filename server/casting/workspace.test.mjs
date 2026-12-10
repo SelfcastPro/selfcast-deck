@@ -80,6 +80,10 @@ async function workspace(extraTalentDraft = false, customize = () => {}) {
     if (options?.body) {
       const body = JSON.parse(options.body);
       dom.calls.push({ url, body });
+      if (dom.onMutation) {
+        const response = await dom.onMutation(url, body);
+        if (response) return response;
+      }
       if (url.includes("action=instruction"))
         state.instructions.push({
           ...body,
@@ -668,11 +672,65 @@ describe("Visible review activity", () => {
     d.querySelector('[data-tab="decision"]').click();
     d.querySelector("[data-edit]").click();
     d.querySelector("#edit-body").value = "Unsaved content";
+    expect(d.querySelector("[data-mark-reviewed]").disabled).toBe(true);
     d.querySelector("#decision-note").value = "Please check this";
     d.querySelector('[data-instruction-source="decision"]').click();
     await new Promise((r) => setTimeout(r, 0));
     expect(dom.calls[0].body.reviewActivityHash).toBe("original");
     expect(d.querySelector("#edit-body").value).toBe("Unsaved content");
+    dom.window.close();
+  });
+});
+
+describe("Unseen updates during email editing", () => {
+  it("keeps successive notes bound to loaded content until the new content is refreshed", async () => {
+    const dom = await workspace(false, (s) => {
+        s.reviewActivity = {
+          P1: { activityHash: "loaded-content", needsAttention: true },
+        };
+      }),
+      d = dom.window.document;
+    dom.onMutation = async (url, body) =>
+      url.includes("action=instruction")
+        ? {
+            ok: true,
+            json: async () => ({
+              result: {
+                ...body,
+                id: "note-" + dom.calls.length,
+                status: "new",
+              },
+              reviewActivity: {
+                P1: {
+                  activityHash: "new-unseen-content",
+                  needsAttention: true,
+                },
+              },
+            }),
+          }
+        : null;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    d.querySelector("[data-edit]").click();
+    d.querySelector("#edit-body").value = "My unfinished email";
+    for (const body of [
+      "Please check the wording",
+      "A second note from the same screen",
+    ]) {
+      d.querySelector("#decision-note").value = body;
+      d.querySelector('[data-instruction-source="decision"]').click();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(dom.calls).toHaveLength(2);
+    expect(dom.calls.map((c) => c.body.reviewActivityHash)).toEqual([
+      "loaded-content",
+      "loaded-content",
+    ]);
+    expect(d.querySelector("#edit-body").value).toBe("My unfinished email");
+    expect(
+      d.querySelector(".review-status").classList.contains("needs-attention"),
+    ).toBe(true);
+    expect(d.querySelector("[data-mark-reviewed]").disabled).toBe(true);
     dom.window.close();
   });
 });
