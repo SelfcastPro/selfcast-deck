@@ -2074,3 +2074,101 @@ footer {
     font-size: 11px;
   }
 }
+
+/* One photo-card selection template for every casting. */
+.talent-selection-toolbar {
+  padding: 18px;
+  border: 1px solid #c8d8ca;
+  background: #edf4ed;
+  border-radius: 12px;
+  margin-bottom: 20px;
+}
+.talent-selection-toolbar h3 {
+  margin: 3px 0;
+  font-size: 21px;
+}
+.talent-selection-toolbar p {
+  color: #536e5c;
+  font-size: 12px;
+  margin: 5px 0 0;
+}
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+}
+.selection-actions .button {
+  font-size: 12px;
+  padding: 10px 14px;
+}
+.selection-actions .text-button {
+  color: #315a45;
+  padding: 10px;
+}
+.candidate {
+  position: relative;
+}
+.candidate.is-selected {
+  border: 2px solid #315f49;
+  padding: 16px;
+}
+.candidate-select {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #244e39;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.candidate-select input {
+  width: 21px;
+  height: 21px;
+  accent-color: #244e39;
+}
+.selection-shortcut {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid #d5e0d1;
+  background: #f0f5ed;
+  border-radius: 9px;
+  margin: 15px 0;
+}
+.selection-shortcut strong,
+.selection-shortcut small {
+  display: block;
+}
+.selection-shortcut small {
+  color: #6a7c6f;
+  font-size: 11px;
+}
+.selection-shortcut .button {
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .selection-shortcut {
+    flex-wrap: wrap;
+  }
+}
+
+.selection-save-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #edf4ed;
+  border: 1px solid #c8d8ca;
+  border-radius: 12px;
+  box-shadow: 0 -4px 18px #18372a12;
+  margin-top: 16px;
+  z-index: 1;
+}

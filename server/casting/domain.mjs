@@ -130,6 +130,9 @@ export function ingest(state, body, actor) {
     };
     if (next.stage === "live" && !next.liveEvidence && prior?.liveEvidence)
       next.liveEvidence = prior.liveEvidence;
+    delete next.workspaceSelection;
+    if (prior?.workspaceSelection)
+      next.workspaceSelection = prior.workspaceSelection;
     if (prior?.internalArchive) {
       next.stage = "archived";
       next.internalArchive = prior.internalArchive;
@@ -302,6 +305,201 @@ export function revise(state, body, actor) {
     );
   return saveRequest(state, { ...previous, payload: body.payload }, actor);
 }
+const SELECTION_ACTIONS = new Set([
+  "talent_message",
+  "talent_invitation",
+  "candidate_status",
+  "customer_selection",
+  "customer_email",
+]);
+export const selectionCandidateHash = (p) =>
+  fingerprint(
+    (p.candidates || [])
+      .map((c) => ({
+        talentId: c.talentId,
+        name: c.name,
+        profileUrl: c.profile_url,
+      }))
+      .sort((a, b) =>
+        String(a.talentId || "").localeCompare(String(b.talentId || "")),
+      ),
+  );
+function canonicalTalentId(production, id) {
+  return (
+    (production.candidates || []).find(
+      (c) => c.talentId === id || c.localTalentId === id,
+    )?.talentId || id
+  );
+}
+function selectionMatches(request, production) {
+  if (!production.workspaceSelection || !SELECTION_ACTIONS.has(request.type))
+    return true;
+  if (!Array.isArray(request.payload.talentIds)) return false;
+  const selected = new Set(production.workspaceSelection.talentIds);
+  const ids = [
+    ...new Set(
+      (request.payload.talentIds || []).map((id) =>
+        canonicalTalentId(production, id),
+      ),
+    ),
+  ];
+  return (
+    ids.length > 0 &&
+    ids.every((id) => selected.has(id)) &&
+    (!["customer_email", "customer_selection"].includes(request.type) ||
+      ids.length === selected.size)
+  );
+}
+export function saveTalentSelection(state, body, actor) {
+  if (actor.role !== "admin")
+    fail(
+      "forbidden",
+      "Saving a talent selection requires your personal login.",
+      403,
+    );
+  const p = own(state.productions, body.productionId)
+    ? state.productions[body.productionId]
+    : null;
+  if (!p) fail("not_found", "Production not found.", 404);
+  if (
+    body.expectedVersion !== (p.workspaceSelection?.version || 0) ||
+    body.expectedCandidateHash !== selectionCandidateHash(p)
+  )
+    fail(
+      "stale_selection",
+      "The talent list or saved selection changed. Reset to the saved selection and review again.",
+      409,
+    );
+  const known = new Set((p.candidates || []).map((c) => c.talentId));
+  if (
+    !Array.isArray(body.talentIds) ||
+    body.talentIds.length > 1000 ||
+    new Set(body.talentIds).size !== body.talentIds.length ||
+    body.talentIds.some((id) => !validId(id) || !known.has(id))
+  )
+    fail("invalid_selection", "Choose only talents shown on this casting.");
+  const related = Object.values(state.requests).filter(
+    (r) => r.productionId === p.id,
+  );
+  if (
+    related.some((r) => r.status === "running" && SELECTION_ACTIONS.has(r.type))
+  )
+    fail(
+      "action_running",
+      "An action for this casting is already running. Wait for its result before changing the selection.",
+      409,
+    );
+  const ids = (p.candidates || [])
+    .filter((c) => body.talentIds.includes(c.talentId))
+    .map((c) => c.talentId);
+  const unchanged =
+    p.workspaceSelection &&
+    fingerprint([...ids].sort()) ===
+      fingerprint([...p.workspaceSelection.talentIds].sort());
+  const selection = (p.workspaceSelection = unchanged
+    ? p.workspaceSelection
+    : {
+        talentIds: ids,
+        version: (p.workspaceSelection?.version || 0) + 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor.name,
+      });
+  const events = unchanged
+    ? []
+    : [
+        event(actor, "talent_selection_saved", p.id, {
+          ...selection,
+          platformChanged: false,
+        }),
+      ];
+  const emailDraftsUpdated = [],
+    emailDraftsNeedReview = [];
+  const selected = (p.candidates || []).filter((c) => ids.includes(c.talentId));
+  for (const r of related) {
+    if (
+      r.type !== "customer_email" ||
+      !["pending", "approved", "changes_requested"].includes(r.status) ||
+      fingerprint([...(r.payload.talentIds || [])].sort()) ===
+        fingerprint([...ids].sort())
+    )
+      continue;
+    if (!ids.length || ids.length > 40 || !r.payload.emailPresentation) {
+      emailDraftsNeedReview.push(r.id);
+      continue;
+    }
+    const model = structuredClone(r.payload.emailPresentation);
+    model.talents = selected.map((c) => {
+      const old = model.talents.find(
+          (x) => x.talentId === c.talentId && x.profileUrl === c.profile_url,
+        ),
+        intro = state.profileIntros?.[c.talentId];
+      const materialUrl =
+        c.hasRequestedMaterial === true ? c.candidate_material_url : null;
+      return {
+        talentId: c.talentId,
+        name: c.name,
+        location: state.translations?.[c.location] || c.location || "",
+        profileUrl: c.profile_url,
+        imageId: c.imageUrl?.match(/id=([a-f0-9]{64})$/)?.[1] || null,
+        bio:
+          old?.bio || (intro?.profileUrl === c.profile_url ? intro.body : ""),
+        extraFields: old?.extraFields || [],
+        hasRequestedMaterial: c.hasRequestedMaterial === true,
+        requestedMaterialUrl: materialUrl,
+        materialVerifiedAt: c.materialVerifiedAt || null,
+        materialClientAccessVerifiedAt:
+          c.materialClientAccessVerifiedAt ||
+          (old?.requestedMaterialUrl === materialUrl
+            ? old?.materialClientAccessVerifiedAt
+            : null) ||
+          null,
+      };
+    });
+    try {
+      composeClientMail(model);
+    } catch {
+      emailDraftsNeedReview.push(r.id);
+      continue;
+    }
+    const changed = revise(
+      state,
+      {
+        id: r.id,
+        expectedRevision: r.revision,
+        expectedHash: r.contentHash,
+        payload: {
+          ...r.payload,
+          talentIds: ids,
+          selection: selected,
+          emailPresentation: model,
+          selectionTextReviewRequired: true,
+        },
+      },
+      actor,
+    );
+    events.push(...changed.events);
+    emailDraftsUpdated.push(r.id);
+  }
+  for (const r of Object.values(state.requests).filter(
+    (r) => r.productionId === p.id,
+  )) {
+    if (r.status === "approved" && !selectionMatches(r, p)) {
+      r.status = "pending";
+      r.approval = null;
+      r.updatedAt = selection.updatedAt;
+      events.push(
+        event(actor, "approval_invalidated_by_selection", p.id, {
+          id: r.id,
+          revision: r.revision,
+        }),
+      );
+    }
+  }
+  return {
+    result: { selection, emailDraftsUpdated, emailDraftsNeedReview },
+    events,
+  };
+}
 export function archive(state, body, actor) {
   if (actor.role !== "admin")
     fail("forbidden", "Archiving requires a personal login.", 403);
@@ -350,6 +548,12 @@ export function approvalBlockers(request, production, progress) {
     blocks.push(
       "A client email is already reported sent. Review the correspondence before preparing further client contact.",
     );
+  if (!selectionMatches(request, production))
+    blocks.push(
+      "This draft does not match your saved casting selection. Review the Talent tab before approving.",
+    );
+  if (request.payload.selectionTextReviewRequired)
+    blocks.push("Review the email wording after the talent selection changed.");
   if (EXTERNAL.has(request.type)) {
     if (Array.isArray(p.readinessBlockers))
       blocks.push(
@@ -661,6 +865,9 @@ export function view(state, storeKind) {
     profileIntros: state.profileIntros || {},
     instructions: Object.values(state.instructions || {}),
     progress: state.progress || {},
+    selectionCandidateHashes: Object.fromEntries(
+      productions.map((p) => [p.id, selectionCandidateHash(p)]),
+    ),
     serverTime: new Date().toISOString(),
     storage: storeKind,
     executionConnected: process.env.CASTING_ALLOW_EXECUTION === "true",
