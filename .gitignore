@@ -40,3 +40,7 @@ coverage/
 
 # Miscellaneous
 *.tsbuildinfo
+
+.data/
+
+.env.casting.local
