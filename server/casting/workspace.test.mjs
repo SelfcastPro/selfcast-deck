@@ -603,3 +603,76 @@ describe("Latest casting choices and client mail details", () => {
     dom.window.close();
   });
 });
+
+describe("Visible review activity", () => {
+  it("keeps handled castings neutral and shows only new Codex work in the approval queue", async () => {
+    const dom = await workspace(false, (s) => {
+        s.reviewActivity = {
+          P1: {
+            activityHash: "seen",
+            needsAttention: false,
+            handledAt: "2026-12-10T18:00:00Z",
+          },
+        };
+      }),
+      d = dom.window.document;
+    expect(
+      d.querySelector('[data-open="P1"]').classList.contains("is-handled"),
+    ).toBe(true);
+    expect(d.querySelector("#nav-count").textContent).toBe("0");
+    d.querySelector('[data-view="pending"]').click();
+    expect(d.querySelector('[data-open="P1"]')).toBeNull();
+    d.querySelector('[data-view="handled"]').click();
+    expect(d.querySelector('[data-open="P1"]')).not.toBeNull();
+    d.querySelector('[data-open="P1"]').click();
+    expect(d.querySelector(".review-status").textContent).toContain(
+      "Your action is recorded",
+    );
+    expect(d.querySelector("[data-mark-reviewed]")).toBeNull();
+    dom.window.close();
+  });
+  it("shows a red update and submits the exact activity hash for a review marker", async () => {
+    const dom = await workspace(false, (s) => {
+        s.reviewActivity = {
+          P1: {
+            activityHash: "new-update",
+            needsAttention: true,
+            handledAt: "2026-12-10T18:00:00Z",
+          },
+        };
+      }),
+      d = dom.window.document;
+    expect(
+      d.querySelector('[data-open="P1"]').classList.contains("has-new-action"),
+    ).toBe(true);
+    expect(d.querySelector(".review-badge").textContent).toBe("New from Codex");
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector("[data-mark-reviewed]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dom.calls).toHaveLength(1);
+    expect(dom.calls[0].url).toContain("action=review");
+    expect(dom.calls[0].body).toEqual({
+      productionId: "P1",
+      expectedActivityHash: "new-update",
+    });
+    dom.window.close();
+  });
+  it("binds personal notes to the seen activity without discarding unsaved email text", async () => {
+    const dom = await workspace(false, (s) => {
+        s.reviewActivity = {
+          P1: { activityHash: "original", needsAttention: true },
+        };
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    d.querySelector("[data-edit]").click();
+    d.querySelector("#edit-body").value = "Unsaved content";
+    d.querySelector("#decision-note").value = "Please check this";
+    d.querySelector('[data-instruction-source="decision"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dom.calls[0].body.reviewActivityHash).toBe("original");
+    expect(d.querySelector("#edit-body").value).toBe("Unsaved content");
+    dom.window.close();
+  });
+});

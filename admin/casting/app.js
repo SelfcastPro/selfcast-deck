@@ -52,7 +52,8 @@ document
   .forEach((x) => (x.innerHTML = icon(x.dataset.icon)));
 const titles = {
   overview: ["YOUR WORKSPACE", "Your next good decision"],
-  pending: ["YOUR APPROVAL QUEUE", "Ready for your review"],
+  pending: ["YOUR APPROVAL QUEUE", "New actions for your review"],
+  handled: ["YOUR RECORDED ACTIONS", "Handled · waiting for an update"],
   live: ["LATEST VERIFICATION", "Live productions"],
   draft: ["IN PREPARATION", "Drafts & research"],
   all: ["THE FULL PICTURE", "All productions"],
@@ -109,6 +110,14 @@ const instructionKey = () =>
 const requestsFor = (p) =>
   state.requests.filter((x) => x.productionId === p.id);
 const pendingFor = (p) => requestsFor(p).filter((x) => x.status === "pending");
+const needsAttention = (p) =>
+  state.reviewActivity?.[p.id]?.needsAttention ?? Boolean(pendingFor(p).length);
+function reviewStatusPanel(p) {
+  const activity = state.reviewActivity?.[p.id],
+    fresh = needsAttention(p);
+  if (!activity?.handledAt && !fresh) return "";
+  return `<section class="review-status ${fresh ? "needs-attention" : "is-handled"}" aria-label="Review activity"><div><strong>${fresh ? "New or updated · your review is needed" : "Your action is recorded"}</strong><small>${fresh ? "New content from Codex is highlighted until you take action." : `Waiting for the next update${activity?.handledAt ? " · " + dateLabel(activity.handledAt) : ""}`}</small></div>${fresh ? '<button class="button outline" data-mark-reviewed>Mark as reviewed</button>' : ""}</section>`;
+}
 
 // A real client reply awaiting a matching review takes priority over an earlier sent-email report.
 const clientReplyRequest = (p) => {
@@ -295,6 +304,23 @@ document.addEventListener(
   true,
 );
 async function api(action, body) {
+  if (
+    body &&
+    ["instruction", "selection", "revise", "decision", "archive"].includes(
+      action,
+    )
+  ) {
+    const productionId =
+      action === "archive"
+        ? body.id
+        : body.productionId ||
+          state.requests.find((r) => r.id === body.id)?.productionId;
+    if (state.reviewActivity?.[productionId])
+      body = {
+        ...body,
+        reviewActivityHash: state.reviewActivity[productionId].activityHash,
+      };
+  }
   const r = await fetch(
     "/api/casting-admin?action=" + encodeURIComponent(action),
     {
@@ -315,6 +341,12 @@ async function api(action, body) {
     e.status = r.status;
     e.code = data.code;
     throw e;
+  }
+  if (data.reviewActivity) {
+    state.reviewActivity = { ...state.reviewActivity, ...data.reviewActivity };
+    const production = findProduction(),
+      panel = document.querySelector(".review-status");
+    if (production && panel) panel.outerHTML = reviewStatusPanel(production);
   }
   return data;
 }
@@ -422,7 +454,8 @@ function matchingEntry(p, query) {
   );
 }
 function render() {
-  const pending = state.requests.filter((x) => x.status === "pending");
+  const pending = state.productions.filter(needsAttention);
+  $("#app").classList.toggle("no-new-approval", !pending.length);
   $("#nav-count").textContent = pending.length;
   $("#stat-pending").textContent = pending.length;
   $("#stat-live").textContent = state.productions.filter(
@@ -436,8 +469,8 @@ function render() {
     timeZone: "Europe/Copenhagen",
   }).format(new Date());
   $("#hero-description").textContent = pending.length
-    ? `${pending.length} review packets are waiting for you. Take one production at a time.`
-    : "You are up to date. New review packets will appear here when ready.";
+    ? `${pending.length} castings have new actions for your review. Handled cases stay neutral until the next update.`
+    : "You are up to date. New actions from Codex will be highlighted here.";
   $("#sync-label").textContent = state.sync
     ? `Latest handoff ${dateLabel(state.sync.at)}. New items are refreshed regularly.`
     : "No Codex handoff yet.";
@@ -459,16 +492,18 @@ function render() {
       return Boolean(entry);
     }
     return view === "pending"
-      ? pendingFor(p).length
-      : view === "live"
-        ? p.stage === "live"
-        : view === "draft"
-          ? ["draft", "research", "unknown"].includes(p.stage)
-          : view === "archive"
-            ? p.stage === "archived" || p.historicalSource
-            : view === "all"
-              ? true
-              : p.stage !== "archived" && !p.historicalSource;
+      ? needsAttention(p)
+      : view === "handled"
+        ? Boolean(state.reviewActivity?.[p.id]?.handledAt) && !needsAttention(p)
+        : view === "live"
+          ? p.stage === "live"
+          : view === "draft"
+            ? ["draft", "research", "unknown"].includes(p.stage)
+            : view === "archive"
+              ? p.stage === "archived" || p.historicalSource
+              : view === "all"
+                ? true
+                : p.stage !== "archived" && !p.historicalSource;
   });
   const sort = $("#sort").value;
   list.sort((a, b) =>
@@ -478,7 +513,8 @@ function render() {
         ? (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
           )
-        : Number(Boolean(clientReplyRequest(b))) -
+        : Number(needsAttention(b)) - Number(needsAttention(a)) ||
+          Number(Boolean(clientReplyRequest(b))) -
             Number(Boolean(clientReplyRequest(a))) ||
           Number(pendingFor(b).length > 0) - Number(pendingFor(a).length > 0) ||
           (deadline(a).value || "9999").localeCompare(
@@ -494,8 +530,12 @@ function render() {
     .slice(0, limit)
     .map((p) => {
       const open = pendingFor(p),
+        attention = needsAttention(p),
+        handled =
+          Boolean(state.reviewActivity?.[p.id]?.handledAt) && !attention,
         latest = requestsFor(p).find((r) => r.status === "approved"),
         action =
+          (handled ? "Action recorded · waiting for the next update" : null) ||
           clientReplyAction(p) ||
           (state.progress?.[p.id]?.clientContact === "reported_sent"
             ? "Awaiting client selection · booking unconfirmed"
@@ -505,7 +545,7 @@ function render() {
             ? "Approved · awaiting execution"
             : p.nextAction || "Open the production to review its status");
       const due = deadline(p);
-      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Open ${rawEsc(displayProductionName(p))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} to review</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
+      return `<button class="production-card ${attention ? "has-new-action" : handled ? "is-handled" : ""}" data-open="${esc(p.id)}" aria-label="Open ${rawEsc(displayProductionName(p))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${attention ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${attention ? `<span class="review-badge is-new">New from Codex</span>` : handled ? `<span class="review-badge is-handled">Handled · waiting</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
     })
     .join("");
   $("#empty").hidden = Boolean(list.length);
@@ -721,7 +761,7 @@ function renderDialog() {
     content = clientPreview(p);
   } else if (tab === "history") {
     content = historyEvents.length
-      ? `<div class="timeline">${historyEvents.map((e) => `<article class="timeline-event"><strong>${esc({ talent_selection_saved: "Talent selection saved", approval_invalidated_by_selection: "Approval needs review after a talent selection change", production_imported: "Production imported", request_submitted: "Review packet submitted", request_revised: "New revision submitted", decision_approve: "Approval saved", decision_reject: "Rejected", decision_changes: "Changes requested", execution_sent: "Delivery documented", execution_completed: "Execution documented", archived_in_admin: "Archived in admin", restored_in_admin: "Restored from archive" }[e.kind] || e.kind)}</strong><time>${esc(dateLabel(e.at))} · ${esc(e.actor)}</time>${e.payload?.note ? `<div class="body-text">${esc(e.payload.note)}</div>` : ""}${e.kind === "production_imported" && e.payload?.snapshot ? `<details class="history-snapshot"><summary>View the brief at this point</summary><h4>${esc(e.payload.snapshot.title)}</h4><div class="body-text">${esc(e.payload.snapshot.brief || "")}</div><p class="body-text">Fee: ${esc(e.payload.snapshot.fee || "Not stated")}<br>Shoot: ${esc(e.payload.snapshot.timing?.shootRaw || "Not stated")}<br>Deadline: ${esc(e.payload.snapshot.timing?.applicationRaw || "Not stated")}</p></details>` : ""}<small>${e.payload?.revision ? "Revision " + esc(e.payload.revision) : ""} ${e.payload?.id ? esc(e.payload.id) : ""}</small></article>`).join("")}</div>${(p.priorApprovals || []).length ? `<section class="white-panel"><p class="panel-label">PREVIOUS AUTHORISATIONS FROM THE WORK REGISTER</p>${p.priorApprovals.map((a) => `<h3>${esc(a.description)}</h3><p class="body-text">${esc(a.scope)}<br>${rawEsc(a.humanMessage)}</p><small>${esc(dateLabel(a.at))} · ${esc(a.sourceFile)}</small>`).join("")}</section>` : ""}${historyEvents.length === 100 ? '<button class="button outline" data-more-history>Show earlier events</button>' : ""}`
+      ? `<div class="timeline">${historyEvents.map((e) => `<article class="timeline-event"><strong>${esc({ review_recorded: "Review activity recorded", talent_selection_saved: "Talent selection saved", approval_invalidated_by_selection: "Approval needs review after a talent selection change", production_imported: "Production imported", request_submitted: "Review packet submitted", request_revised: "New revision submitted", decision_approve: "Approval saved", decision_reject: "Rejected", decision_changes: "Changes requested", execution_sent: "Delivery documented", execution_completed: "Execution documented", archived_in_admin: "Archived in admin", restored_in_admin: "Restored from archive" }[e.kind] || e.kind)}</strong><time>${esc(dateLabel(e.at))} · ${esc(e.actor)}</time>${e.payload?.note ? `<div class="body-text">${esc(e.payload.note)}</div>` : ""}${e.kind === "production_imported" && e.payload?.snapshot ? `<details class="history-snapshot"><summary>View the brief at this point</summary><h4>${esc(e.payload.snapshot.title)}</h4><div class="body-text">${esc(e.payload.snapshot.brief || "")}</div><p class="body-text">Fee: ${esc(e.payload.snapshot.fee || "Not stated")}<br>Shoot: ${esc(e.payload.snapshot.timing?.shootRaw || "Not stated")}<br>Deadline: ${esc(e.payload.snapshot.timing?.applicationRaw || "Not stated")}</p></details>` : ""}<small>${e.payload?.revision ? "Revision " + esc(e.payload.revision) : ""} ${e.payload?.id ? esc(e.payload.id) : ""}</small></article>`).join("")}</div>${(p.priorApprovals || []).length ? `<section class="white-panel"><p class="panel-label">PREVIOUS AUTHORISATIONS FROM THE WORK REGISTER</p>${p.priorApprovals.map((a) => `<h3>${esc(a.description)}</h3><p class="body-text">${esc(a.scope)}<br>${rawEsc(a.humanMessage)}</p><small>${esc(dateLabel(a.at))} · ${esc(a.sourceFile)}</small>`).join("")}</section>` : ""}${historyEvents.length === 100 ? '<button class="button outline" data-more-history>Show earlier events</button>' : ""}`
       : '<p class="body-text">Loading saved history…</p>';
   } else {
     content = r
@@ -749,14 +789,31 @@ function renderDialog() {
     ]
       .map(
         ([key, title]) =>
-          `<button data-tab="${key}" class="${key === tab ? "active" : ""}">${esc(title)}</button>`,
+          `<button data-tab="${key}" class="${key === tab ? "active" : ""} ${key === "decision" && needsAttention(p) ? "has-new-action" : ""}">${esc(title)}</button>`,
       )
       .join(
         "",
-      )}</nav>${roleAccess(p)}</div><div class="dialog-body">${picker}${content}${tab === "decision" || (tab === "overview" && r) ? decision : ""}${tab === "overview" ? `<button class="text-button source-link" data-archive>${p.stage === "archived" ? "Restore from admin archive" : "Move to admin archive"}</button><p class="dialog-sub">Archiving in this workspace does not change or close the role on Selfcast.</p>` : ""}</div>`;
+      )}</nav>${roleAccess(p)}</div><div class="dialog-body">${reviewStatusPanel(p)}${picker}${content}${tab === "decision" || (tab === "overview" && r) ? decision : ""}${tab === "overview" ? `<button class="text-button source-link" data-archive>${p.stage === "archived" ? "Restore from admin archive" : "Move to admin archive"}</button><p class="dialog-sub">Archiving in this workspace does not change or close the role on Selfcast.</p>` : ""}</div>`;
 }
 document.addEventListener("click", async (e) => {
   const p = findProduction();
+  if (e.target.closest("[data-mark-reviewed]")) {
+    if (busy) return;
+    busy = true;
+    try {
+      await api("review", {
+        productionId: p.id,
+        expectedActivityHash: state.reviewActivity?.[p.id]?.activityHash,
+      });
+      await refresh();
+      toast("Review recorded. Draft approvals are unchanged.");
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      busy = false;
+    }
+    return;
+  }
   if (e.target.closest("[data-select-all-talents]")) {
     changeCastingSelection(
       p,
@@ -867,6 +924,7 @@ document.addEventListener("click", async (e) => {
         // Refreshing the dialog here would discard an unsaved email revision.
         // Merge only the saved note; keep the draft and its revision snapshot intact.
         const note = saved.result;
+        render();
         if (note?.id)
           state.instructions = [
             ...(state.instructions || []).filter((n) => n.id !== note.id),

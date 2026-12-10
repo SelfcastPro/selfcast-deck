@@ -846,6 +846,68 @@ export function executeTransition(
   };
 }
 
+// A personal review marker acknowledges a precise snapshot, never an approval.
+export function reviewActivityHash(state, productionId) {
+  const { importedAt, workspaceSelection, internalArchive, ...production } =
+    state.productions[productionId];
+  return fingerprint({
+    production,
+    requests: Object.values(state.requests)
+      .filter((r) => r.productionId === productionId)
+      .map((r) => ({
+        id: r.id,
+        revision: r.revision,
+        contentHash: r.contentHash,
+        status: r.status,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    messages: Object.values(state.instructions || {})
+      .filter((n) => n.productionId === productionId)
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    progress: state.progress?.[productionId] || null,
+  });
+}
+export function reviewActivity(state, productionId) {
+  const hash = reviewActivityHash(state, productionId),
+    marker = state.reviewMarkers?.[productionId];
+  const hasPending = Object.values(state.requests).some(
+    (r) => r.productionId === productionId && r.status === "pending",
+  );
+  return {
+    activityHash: hash,
+    needsAttention: marker ? marker.activityHash !== hash : hasPending,
+    handledAt: marker?.at || null,
+  };
+}
+export function markReviewed(state, body, actor) {
+  if (actor.role !== "admin")
+    fail(
+      "forbidden",
+      "Recording your review requires your personal login.",
+      403,
+    );
+  if (!own(state.productions, body.productionId))
+    fail("not_found", "Production not found.", 404);
+  const hash = reviewActivityHash(state, body.productionId);
+  if (body.expectedActivityHash !== hash)
+    fail(
+      "stale_activity",
+      "There is a new update on this casting. Refresh and review it first.",
+      409,
+    );
+  const marker = {
+    activityHash: hash,
+    at: new Date().toISOString(),
+    actor: actor.name,
+  };
+  state.reviewMarkers ||= {};
+  state.reviewMarkers[body.productionId] = marker;
+  return {
+    result: marker,
+    events: [event(actor, "review_recorded", body.productionId, marker)],
+  };
+}
+
 export function view(state, storeKind) {
   const productions = Object.values(state.productions);
   const requests = Object.values(state.requests).map((r) => ({
@@ -865,6 +927,9 @@ export function view(state, storeKind) {
     profileIntros: state.profileIntros || {},
     instructions: Object.values(state.instructions || {}),
     progress: state.progress || {},
+    reviewActivity: Object.fromEntries(
+      productions.map((p) => [p.id, reviewActivity(state, p.id)]),
+    ),
     selectionCandidateHashes: Object.fromEntries(
       productions.map((p) => [p.id, selectionCandidateHash(p)]),
     ),
