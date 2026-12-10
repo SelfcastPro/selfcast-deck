@@ -296,6 +296,9 @@ for (const p of board.productions || []) {
     target.candidates.push(candidate);
   }
   target.openIssues = [...(target.openIssues || []), ...(p.open_issues || [])];
+  if (!target.brief || /^se (kilde|original)/i.test(target.brief.trim())) {
+    target.brief = [p.role_title, p.schedule].filter(Boolean).join("\n\n");
+  }
   // Keep the source labels separate: a platform deadline is not a customer deadline.
   target.platformDeadlineText = p.deadline;
   target.nextAction = "Gennemgå talentmateriale og den konkrete beskedpakke.";
