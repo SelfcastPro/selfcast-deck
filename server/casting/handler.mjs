@@ -3,6 +3,7 @@ import { getStore } from "./store.mjs";
 import {
   COOKIE,
   authConfigured,
+  hashPassword,
   identity,
   issueSession,
   safeEqual,
@@ -56,6 +57,7 @@ export function createHandler({
           error: "Handlingen skal komme fra dit arbejdsbord.",
         });
       const mutationActions = [
+        "initialize",
         "login",
         "logout",
         "ingest",
@@ -67,7 +69,7 @@ export function createHandler({
       ];
       if (mutationActions.includes(action) && req.method !== "POST")
         return reply(405, { error: "Handlingen kræver POST." });
-      if (!["login", "logout"].includes(action) && !actor)
+      if (!["login", "logout", "initialize"].includes(action) && !actor)
         return reply(401, {
           code: "login_required",
           error: "Log ind for at åbne dit arbejdsbord.",
@@ -102,6 +104,77 @@ export function createHandler({
         );
         return reply(200, { ok: true });
       }
+      if (action === "initialize") {
+        if (actor?.role === "worker")
+          return reply(403, {
+            code: "human_setup_only",
+            error: "Codex kan ikke oprette eller ændre dit personlige login.",
+          });
+        if (
+          env.CASTING_ADMIN_PASSWORD_HASH ||
+          typeof body.setupToken !== "string" ||
+          body.setupToken.length > 256 ||
+          !safeEqual(
+            createHash("sha256").update(body.setupToken).digest("hex"),
+            env.CASTING_SETUP_TOKEN_HASH,
+          )
+        )
+          return reply(401, {
+            code: "invalid_setup",
+            error: "Engangslinket er ikke gyldigt.",
+          });
+        if (!(Date.parse(env.CASTING_SETUP_EXPIRES_AT) > Date.now()))
+          return reply(410, {
+            code: "setup_expired",
+            error: "Engangslinket er udløbet. Bed om et nyt opsætningslink.",
+          });
+        const email = String(body.email || "")
+          .trim()
+          .toLowerCase();
+        if (!safeEqual(email, env.CASTING_ADMIN_EMAIL.toLowerCase()))
+          return reply(400, {
+            error: "Brug din godkendte Selfcast-mailadresse.",
+          });
+        if (
+          typeof body.password !== "string" ||
+          body.password.length < 12 ||
+          body.password.length > 256
+        )
+          return reply(400, { error: "Vælg en adgangskode på 12–256 tegn." });
+        const passwordHash = hashPassword(body.password);
+        const setupStore = await storeProvider();
+        const created = await setupStore.transact((state) => {
+          if (state.personalAdmin) return { result: false };
+          state.personalAdmin = {
+            email,
+            passwordHash,
+            createdAt: new Date().toISOString(),
+          };
+          return {
+            result: true,
+            events: [
+              {
+                productionId: "*auth",
+                at: state.personalAdmin.createdAt,
+                actor: email,
+                kind: "admin_initialized",
+                payload: { email },
+              },
+            ],
+          };
+        });
+        if (!created)
+          return reply(409, {
+            code: "already_initialized",
+            error:
+              "Din adgang er allerede oprettet. Log ind med din adgangskode.",
+          });
+        res.setHeader(
+          "Set-Cookie",
+          `${COOKIE}=${issueSession(env.CASTING_ADMIN_EMAIL, env)}; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict${env.NODE_ENV === "production" ? "; Secure" : ""}`,
+        );
+        return reply(200, { ok: true });
+      }
       const store = await storeProvider();
       if (action === "login") {
         const key = createHash("sha256")
@@ -130,7 +203,14 @@ export function createHandler({
             ) &&
             typeof body.password === "string" &&
             body.password.length <= 1024 &&
-            verifyPassword(body.password, env.CASTING_ADMIN_PASSWORD_HASH);
+            verifyPassword(
+              body.password,
+              env.CASTING_ADMIN_PASSWORD_HASH ||
+                (state.personalAdmin?.email ===
+                env.CASTING_ADMIN_EMAIL.toLowerCase()
+                  ? state.personalAdmin.passwordHash
+                  : null),
+            );
           if (ok) delete state.authFailures[key];
           else
             state.authFailures[key] = {

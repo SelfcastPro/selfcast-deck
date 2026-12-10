@@ -625,6 +625,25 @@ $("#logout").addEventListener("click", async () => {
     toast(e.message, true);
   }
 });
+let setupToken = new URLSearchParams(location.hash.slice(1)).get("setup") || "";
+if (setupToken)
+  history.replaceState(null, "", location.pathname + location.search);
+function showLoginMode() {
+  $("#login-title").textContent = setupToken
+    ? "Opret din personlige adgang"
+    : "Åbn dit arbejdsbord";
+  $("#login-description").textContent = setupToken
+    ? "Brug din Selfcast-mailadresse, og vælg en adgangskode på mindst 12 tegn. Engangslinket kan kun bruges én gang."
+    : "Dit personlige overblik venter på dig.";
+  $("#confirm-password-label").hidden = !setupToken;
+  $("#login-form [name=confirmation]").required = Boolean(setupToken);
+  $("#login-form [name=password]").autocomplete = setupToken
+    ? "new-password"
+    : "current-password";
+  $("#login-form button").innerHTML =
+    `${setupToken ? "Opret adgang" : "Log ind"} <span aria-hidden="true">↗</span>`;
+}
+showLoginMode();
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const button = e.target.querySelector("button");
@@ -632,10 +651,22 @@ $("#login-form").addEventListener("submit", async (e) => {
   $("#login-error").textContent = "";
   try {
     const f = new FormData(e.target);
-    await api("login", { email: f.get("email"), password: f.get("password") });
+    if (setupToken && f.get("password") !== f.get("confirmation"))
+      throw new Error("De to adgangskoder skal være ens.");
+    await api(setupToken ? "initialize" : "login", {
+      email: f.get("email"),
+      password: f.get("password"),
+      ...(setupToken ? { setupToken } : {}),
+    });
+    setupToken = "";
+    showLoginMode();
     e.target.reset();
     await refresh();
   } catch (error) {
+    if (error.code === "already_initialized") {
+      setupToken = "";
+      showLoginMode();
+    }
     $("#login-error").textContent = error.message;
   } finally {
     button.disabled = false;
