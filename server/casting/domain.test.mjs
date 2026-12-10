@@ -202,6 +202,38 @@ describe("Casting approval lifecycle", () => {
     expect(n.reportedBy).toBe("Maria via Codex chat");
     expect(n.actor).toBe("Codex");
   });
+  it("binds an instruction to the draft Maria actually saw and rejects a different case or stale version", async () => {
+    const r = await setup();
+    const context = {
+      productionId: "P1",
+      body: "Prepare this exact draft",
+      contextRequestId: r.id,
+      contextExpectedRevision: r.revision,
+      contextExpectedHash: r.contentHash,
+    };
+    const n = await tx((s) => instruction(s, context, admin));
+    expect(n.contextContentHash).toBe(r.contentHash);
+    await tx((s) =>
+      revise(
+        s,
+        { ...decision(r), payload: { body: "A changed draft" } },
+        admin,
+      ),
+    );
+    await expect(
+      tx((s) => instruction(s, context, admin)),
+    ).rejects.toMatchObject({ code: "stale_context" });
+    await tx((s) =>
+      ingest(
+        s,
+        { productions: [{ id: "P2", title: "Other case", stage: "draft" }] },
+        worker,
+      ),
+    );
+    await expect(
+      tx((s) => instruction(s, { ...context, productionId: "P2" }, admin)),
+    ).rejects.toMatchObject({ code: "invalid_context" });
+  });
   it("persists imported productions and history after reopening the database", async () => {
     await setup();
     await store.close();

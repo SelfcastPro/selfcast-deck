@@ -245,4 +245,54 @@ describe("Private admin API", () => {
     });
     expect(response.status).toBe(404);
   });
+  it("serves email previews only to authenticated users and rejects stale revisions", async () => {
+    const token = { Authorization: "Bearer " + env.CASTING_WORKER_TOKEN };
+    const model = {
+      version: 1,
+      title: "Test project",
+      opening: "Hi client",
+      closing: "Best, Selfcast",
+      talents: [
+        {
+          talentId: "T1",
+          name: "Test person",
+          location: "Berlin",
+          bio: "Test experience",
+          profileUrl: "https://producer.selfcast.com/talent/T1",
+          extraFields: [],
+        },
+      ],
+    };
+    await post(
+      "ingest",
+      { productions: [{ id: "P1", title: "Test", stage: "draft" }] },
+      token,
+    );
+    const created = await post(
+      "submit",
+      {
+        id: "M1",
+        productionId: "P1",
+        type: "customer_email",
+        title: "Client email",
+        payload: { emailPresentation: model },
+      },
+      token,
+    );
+    expect(created.status).toBe(200);
+    expect((await get("email_preview&id=M1&revision=1")).status).toBe(401);
+    expect((await get("email_preview&id=M1&revision=9", token)).status).toBe(
+      409,
+    );
+    const response = await get("email_preview&id=M1&revision=1", token);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toContain(
+      "script-src 'none'",
+    );
+    expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    const html = await response.text();
+    expect(html).toContain("/admin/casting/selfcast-logo.png");
+    expect(html).toContain("View profile");
+    expect(html).not.toContain("Requested videos and photos");
+  });
 });

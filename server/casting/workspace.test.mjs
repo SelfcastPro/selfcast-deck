@@ -72,6 +72,25 @@ async function workspace() {
   return dom;
 }
 describe("Private client preview", () => {
+  it("keeps Codex instructions inside the selected case and preserves unsaved text between tabs", async () => {
+    const dom = await workspace(),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    d.querySelector('[data-tab="codex"]').click();
+    expect(d.querySelector(".instruction-context").textContent).toContain(
+      "Client selection",
+    );
+    const input = d.querySelector("#codex-message");
+    input.value = "Internal instruction for this case";
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    d.querySelector('[data-tab="presentation"]').click();
+    d.querySelector('[data-tab="codex"]').click();
+    expect(d.querySelector("#codex-message").value).toBe(
+      "Internal instruction for this case",
+    );
+    dom.window.close();
+  });
   it("shows only the current proposed selection and excludes internal screening notes", async () => {
     const dom = await workspace(),
       d = dom.window.document;

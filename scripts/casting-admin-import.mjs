@@ -271,6 +271,12 @@ for (const p of board.productions || []) {
       talentId: c.talent_uuid || c.talent_id,
       localTalentId: c.talent_id,
       profile_url: c.profile_url,
+      candidate_material_url: c.candidate_material_url || null,
+      hasRequestedMaterial:
+        c.has_requested_material === true || c.requested_material_count > 0,
+      materialVerifiedAt: c.candidate_material_url
+        ? c.observed_on || board.recorded_at
+        : null,
       location: c.location,
       status: c.status,
       match: c.match,

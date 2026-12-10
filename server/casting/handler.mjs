@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { composeClientMail } from "./client-mail.mjs";
 import { getStore } from "./store.mjs";
 import {
   COOKIE,
@@ -256,6 +257,54 @@ export function createHandler({
           environment: env.VERCEL ? "hosted" : "local",
           executionConnected: env.CASTING_ALLOW_EXECUTION === "true",
         });
+      }
+      if (action === "email_preview") {
+        if (req.method !== "GET") return reply(405, { error: "Use GET." });
+        const state = await store.read(),
+          id = url.searchParams.get("id");
+        const packet = Object.hasOwn(state.requests, id)
+          ? state.requests[id]
+          : null;
+        if (
+          !packet ||
+          packet.type !== "customer_email" ||
+          !packet.payload.emailPresentation
+        )
+          return reply(404, { error: "No visual email prepared." });
+        if (String(packet.revision) !== url.searchParams.get("revision"))
+          return reply(409, {
+            error:
+              "This email changed. Refresh the case to see the latest revision.",
+          });
+        const composed = composeClientMail(packet.payload.emailPresentation);
+        if (
+          composed.html !== packet.payload.emailHtml ||
+          composed.text !== packet.payload.body
+        )
+          return reply(409, {
+            error: "Prepare an updated preview before reviewing this email.",
+          });
+        let html = packet.payload.emailHtml.replaceAll(
+          "cid:selfcast-logo-v1",
+          "/admin/casting/selfcast-logo.png",
+        );
+        for (const a of composed.attachments.filter((a) => a.mediaId)) {
+          if (!Object.hasOwn(state.media || {}, a.mediaId))
+            return reply(409, { error: "A selected portrait is unavailable." });
+          html = html.replaceAll(
+            "cid:" + a.cid,
+            "/api/casting-admin?action=media&amp;id=" + a.mediaId,
+          );
+        }
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("X-Frame-Options", "SAMEORIGIN");
+        res.setHeader("Referrer-Policy", "no-referrer");
+        res.setHeader(
+          "Content-Security-Policy",
+          "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+        );
+        res.statusCode = 200;
+        return res.end(html);
       }
       if (action === "media") {
         if (req.method !== "GET") return reply(405, { error: "Use GET." });
