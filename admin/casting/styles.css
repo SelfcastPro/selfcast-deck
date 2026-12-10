@@ -2004,3 +2004,73 @@ footer {
     font-size: 13px;
   }
 }
+
+/* Keep the exact platform role within reach from every case tab. */
+.dialog-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fff;
+}
+.dialog-navigation .dialog-tabs {
+  position: static;
+  overflow-x: auto;
+}
+.role-access {
+  border-bottom: 1px solid var(--line);
+  background: #f0f5ef;
+  padding: 12px 28px 8px;
+}
+.role-access-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+.role-access-names {
+  min-width: 0;
+}
+.role-access-names small,
+.role-access-names span {
+  display: block;
+  color: #617468;
+  font-size: 11px;
+}
+.role-access-names strong {
+  display: block;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.role-access .button {
+  font-size: 12px;
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+.role-access > p {
+  font-size: 10px;
+  color: #617468;
+  margin: 4px 0 0;
+}
+.role-access summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.card-producer {
+  font-size: 11px;
+  color: #617468;
+  margin: 5px 0 8px;
+}
+@media (max-width: 700px) {
+  .role-access {
+    padding: 10px 18px 8px;
+  }
+  .role-access-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .role-access .button {
+    padding: 8px 11px;
+    font-size: 11px;
+  }
+}

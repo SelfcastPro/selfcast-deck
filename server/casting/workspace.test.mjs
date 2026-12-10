@@ -293,3 +293,172 @@ describe("Finding castings and leaving notes", () => {
     dom.window.close();
   });
 });
+
+describe("Client reply approval priority", () => {
+  it("puts a verified client reply in For approval first and opens its response draft", async () => {
+    const received = "2026-12-10T15:13:45Z";
+    const dom = await workspace(false, (s) => {
+      s.productions[0].stage = "live";
+      s.productions[0].clientCorrespondenceEvidence = {
+        reply: { id: "client-reply-1", received_at: received },
+      };
+      s.progress = {
+        P1: { clientContact: "reported_sent", booking: "unconfirmed" },
+      };
+      s.productions.push({
+        id: "P2",
+        title: "Earlier routine approval",
+        stage: "draft",
+        candidates: [],
+      });
+      s.requests.push({
+        id: "Routine",
+        productionId: "P2",
+        title: "Older routine item",
+        type: "internal_note",
+        status: "pending",
+        revision: 1,
+        dueAt: "2026-12-01T10:00:00Z",
+        payload: {},
+        blockers: [],
+      });
+      s.requests.push({
+        id: "ClientReply",
+        productionId: "P1",
+        title: "Reply to the client",
+        type: "followup_email",
+        status: "pending",
+        revision: 1,
+        payload: {
+          clientReplyReceivedAt: received,
+          body: "Exact proposed reply",
+        },
+        blockers: [],
+      });
+    });
+    const d = dom.window.document;
+    d.querySelector('[data-view="pending"]').click();
+    const card = d.querySelector("#production-grid .production-card");
+    expect(card.dataset.open).toBe("P1");
+    expect(card.textContent).toContain(
+      "Urgent · client replied — response needs approval",
+    );
+    expect(card.textContent).not.toContain("Awaiting client selection");
+    card.click();
+    expect(d.querySelector("#action-picker").value).toBe("ClientReply");
+    d.querySelector('[data-tab="overview"]').click();
+    expect(d.querySelector(".sidebar-facts").textContent).toContain(
+      "Urgent · client replied — response needs approval",
+    );
+    dom.window.close();
+  });
+  it("keeps a sent-email report distinct from a real client reply", async () => {
+    const dom = await workspace(false, (s) => {
+      s.progress = {
+        P1: { clientContact: "reported_sent", booking: "unconfirmed" },
+      };
+    });
+    const card = dom.window.document.querySelector('[data-open="P1"]');
+    expect(card.textContent).toContain(
+      "Awaiting client selection · booking unconfirmed",
+    );
+    expect(card.textContent).not.toContain("Urgent · client replied");
+    dom.window.close();
+  });
+});
+
+describe("Direct access to the matching Selfcast role", () => {
+  const platformRole = (id = "RoleA") => ({
+    id,
+    accountId: "AccountA",
+    productionId: "ProductionA",
+    url: `https://producer.selfcast.com/admin/AccountA/production/ProductionA/role/${id}/1`,
+    productionName: "Exact platform production",
+    roleName: "Exact platform role " + id,
+    producerName: "Original Producer Name",
+    coverUrl: `https://d3tzh5dccjm7tb.cloudfront.net/role/${id}/original-cover/300`,
+  });
+  it("keeps the original names, role cover and exact role link visible from every case tab", async () => {
+    const role = platformRole();
+    const dom = await workspace(false, (state) => {
+        state.productions[0].roles = [role];
+        state.productions[0].coverUrl =
+          "https://research.example.test/other.jpg";
+        state.translations[role.productionName] =
+          "Must not translate a platform name";
+        state.events = [];
+      }),
+      d = dom.window.document;
+    expect(d.querySelector(".production-card h3").textContent).toBe(
+      role.productionName,
+    );
+    expect(d.querySelector(".card-producer").textContent).toBe(
+      role.producerName,
+    );
+    expect(
+      d.querySelector(".production-card .cover img").getAttribute("src"),
+    ).toBe(role.coverUrl);
+    d.querySelector('[data-open="P1"]').click();
+    for (const tab of [
+      "overview",
+      "talents",
+      "presentation",
+      "decision",
+      "codex",
+      "history",
+    ]) {
+      d.querySelector(`[data-tab="${tab}"]`).click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const link = d.querySelector('[data-selfcast-role="RoleA"]');
+      expect(link.getAttribute("href")).toBe(role.url);
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toContain("noopener");
+      expect(d.querySelector(".role-access").textContent).toContain(
+        role.producerName,
+      );
+      expect(d.querySelector(".role-access").textContent).toContain(
+        role.roleName,
+      );
+    }
+    dom.window.close();
+  });
+  it("gives each role its own link and omits mismatched or external destinations", async () => {
+    const one = platformRole(),
+      two = platformRole("RoleB");
+    const invalid = [
+      { ...platformRole("BadAccount"), accountId: "WrongAccount" },
+      {
+        ...platformRole("WrongHost"),
+        url: "https://example.test/admin/AccountA/production/ProductionA/role/WrongHost/1",
+      },
+      { ...platformRole("WrongId"), url: one.url },
+      {
+        ...platformRole("Query"),
+        url: platformRole("Query").url + "?redirect=elsewhere",
+      },
+    ];
+    const dom = await workspace(false, (state) => {
+        state.productions[0].roles = [one, two, ...invalid];
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    const links = [...d.querySelectorAll("[data-selfcast-role]")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      one.url,
+      two.url,
+    ]);
+    dom.window.close();
+  });
+  it("finds a case using the original producer and production names", async () => {
+    const dom = await workspace(false, (state) => {
+        state.productions[0].roles = [platformRole()];
+      }),
+      d = dom.window.document;
+    d.querySelector("#search").value = "original producer platform production";
+    d.querySelector("#search").dispatchEvent(
+      new dom.window.Event("input", { bubbles: true }),
+    );
+    expect(d.querySelector('[data-open="P1"]')).not.toBeNull();
+    dom.window.close();
+  });
+});

@@ -108,9 +108,99 @@ const instructionKey = () =>
 const requestsFor = (p) =>
   state.requests.filter((x) => x.productionId === p.id);
 const pendingFor = (p) => requestsFor(p).filter((x) => x.status === "pending");
+
+// A real client reply awaiting a matching review takes priority over an earlier sent-email report.
+const clientReplyRequest = (p) => {
+  const reply = p.clientCorrespondenceEvidence?.reply;
+  if (!reply?.id || !reply.received_at) return null;
+  return (
+    pendingFor(p).find(
+      (r) =>
+        [
+          "followup_email",
+          "customer_email",
+          "customer_selection",
+          "internal_note",
+        ].includes(r.type) &&
+        (r.payload?.clientReplyReceivedAt === reply.received_at ||
+          r.payload?.correspondenceEvidence?.reply?.id === reply.id),
+    ) || null
+  );
+};
+const clientReplyAction = (p) => {
+  const request = clientReplyRequest(p);
+  return request
+    ? request.type === "internal_note"
+      ? "Urgent · client replied — review message"
+      : "Urgent · client replied — response needs approval"
+    : null;
+};
+
 const findProduction = () => state.productions.find((x) => x.id === selectedId);
 const findRequest = () =>
   state.requests.find((x) => x.id === selectedRequestId);
+function selfcastRoleUrl(role) {
+  try {
+    const u = new URL(role.url);
+    const m = u.pathname.match(
+      /^\/admin\/([^/]+)\/production\/([^/]+)\/role\/([^/]+)\/\d+\/?$/,
+    );
+    if (
+      u.origin !== "https://producer.selfcast.com" ||
+      u.username ||
+      u.password ||
+      u.search ||
+      u.hash ||
+      !m ||
+      m[3] !== role.id ||
+      (role.accountId && m[1] !== role.accountId) ||
+      (role.productionId && m[2] !== role.productionId)
+    )
+      return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+function displayProductionName(p) {
+  const names = [
+    ...new Set((p.roles || []).map((r) => r.productionName).filter(Boolean)),
+  ];
+  return names.length === 1 ? names[0] : tr(p.title);
+}
+function displayProducer(p) {
+  return [
+    ...new Set((p.roles || []).map((r) => r.producerName).filter(Boolean)),
+  ].join(" · ");
+}
+function matchingRoleCover(p) {
+  return (
+    (p.roles || []).find((r) => {
+      try {
+        const u = new URL(r.coverUrl);
+        return (
+          u.origin === "https://d3tzh5dccjm7tb.cloudfront.net" &&
+          u.pathname.startsWith("/role/" + r.id + "/") &&
+          !u.search &&
+          !u.hash
+        );
+      } catch {
+        return false;
+      }
+    })?.coverUrl || p.coverUrl
+  );
+}
+function roleAccess(p) {
+  const roles = (p.roles || []).filter(selfcastRoleUrl);
+  if (!roles.length) return "";
+  const links = roles
+    .map(
+      (role) =>
+        `<div class="role-access-item"><div class="role-access-names">${role.producerName ? `<small>Producer · ${rawEsc(role.producerName)}</small>` : ""}<strong>${rawEsc(role.roleName || role.title || "Selfcast role")}</strong>${role.productionName ? `<span>Production · ${rawEsc(role.productionName)}</span>` : ""}</div><a class="button dark" data-selfcast-role="${rawEsc(role.id)}" href="${rawEsc(selfcastRoleUrl(role))}" target="_blank" rel="noopener noreferrer">Open role in Selfcast ↗</a></div>`,
+    )
+    .join("");
+  return `<section class="role-access" aria-label="Roles in Selfcast">${roles.length > 2 ? `<details><summary>Open ${roles.length} roles in Selfcast</summary>${links}</details>` : links}<p>Opens in a new tab · Selfcast login required</p></section>`;
+}
 const dateLabel = (date, time) => {
   if (!date) return "Deadline to be confirmed";
   const d = new Date(date.includes("T") ? date : date + "T12:00:00+01:00");
@@ -185,8 +275,9 @@ function artwork(p) {
   return `<svg viewBox="0 0 300 170" aria-hidden="true"><ellipse cx="156" cy="148" rx="103" ry="10" fill="${colors[1]}" opacity=".15"/><circle cx="221" cy="44" r="34" fill="${colors[2]}" opacity=".5"/><path d="M30 147C44 77 69 37 108 22" fill="none" stroke="${colors[1]}" opacity=".25"/>${beauty ? `<rect x="120" y="53" width="57" height="88" rx="12" fill="${colors[2]}"/><rect x="132" y="35" width="34" height="24" rx="5" fill="${colors[1]}"/><rect x="133" y="75" width="31" height="43" rx="1" fill="${colors[0]}"/><path d="M144 89h10m-14 7h18m-14 7h10" stroke="${colors[1]}"/><rect x="190" y="82" width="33" height="60" rx="6" fill="${colors[1]}" opacity=".6"/><path d="M197 111h19m-14 6h9" stroke="${colors[2]}"/>` : `<rect x="85" y="67" width="121" height="76" rx="11" fill="${colors[1]}"/><rect x="95" y="42" width="112" height="28" rx="3" transform="rotate(-10 95 42)" fill="${colors[2]}"/><path d="m112 39 15 24m14-30 15 24m14-29 15 24" stroke="${colors[1]}" stroke-width="10"/><path d="M101 92h73m-73 14h45" stroke="${colors[2]}" stroke-width="2" opacity=".5"/><path d="m149 118 16 8-16 8z" fill="${colors[2]}"/>`}<circle cx="65" cy="130" r="11" fill="${colors[2]}"/><path d="m58 129 5 5 9-10" fill="none" stroke="${colors[1]}" stroke-width="2"/></svg>`;
 }
 function cover(p, thumb = false) {
-  const url = p.coverUrl ? safeUrl(p.coverUrl) : null;
-  return `<div class="${thumb ? "dialog-thumb" : "cover"} cover-tone-${tone(p)}">${url && url !== "#" ? `<img src="${esc(url)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="cover-illustration" ${url && url !== "#" ? "hidden" : ""}>${artwork(p)}</div>${thumb ? "" : `<span class="cover-badge ${p.stage === "live" ? "live" : ""}">${p.stage === "live" ? '<span class="green-dot"></span>' : ""}${esc(stageNames[p.stage] || p.stage)}</span><div class="cover-bottom"></div><span class="country-label">${esc(short(p.countries || "Europe", 30))}</span>`}</div>`;
+  const source = matchingRoleCover(p);
+  const url = source ? safeUrl(source) : null;
+  return `<div class="${thumb ? "dialog-thumb" : "cover"} cover-tone-${tone(p)}">${url && url !== "#" ? `<img src="${esc(url)}" alt="${rawEsc(displayProductionName(p))}" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="cover-illustration" ${url && url !== "#" ? "hidden" : ""}>${artwork(p)}</div>${thumb ? "" : `<span class="cover-badge ${p.stage === "live" ? "live" : ""}">${p.stage === "live" ? '<span class="green-dot"></span>' : ""}${esc(stageNames[p.stage] || p.stage)}</span><div class="cover-bottom"></div><span class="country-label">${esc(short(p.countries || "Europe", 30))}</span>`}</div>`;
 }
 document.addEventListener(
   "error",
@@ -386,7 +477,9 @@ function render() {
         ? (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
           )
-        : Number(pendingFor(b).length > 0) - Number(pendingFor(a).length > 0) ||
+        : Number(Boolean(clientReplyRequest(b))) -
+            Number(Boolean(clientReplyRequest(a))) ||
+          Number(pendingFor(b).length > 0) - Number(pendingFor(a).length > 0) ||
           (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
           ) ||
@@ -402,6 +495,7 @@ function render() {
       const open = pendingFor(p),
         latest = requestsFor(p).find((r) => r.status === "approved"),
         action =
+          clientReplyAction(p) ||
           (state.progress?.[p.id]?.clientContact === "reported_sent"
             ? "Awaiting client selection · booking unconfirmed"
             : null) ||
@@ -410,7 +504,7 @@ function render() {
             ? "Approved · awaiting execution"
             : p.nextAction || "Open the production to review its status");
       const due = deadline(p);
-      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Open ${esc(p.title)}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${esc(p.title)}</h3>${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} to review</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
+      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Open ${rawEsc(displayProductionName(p))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} to review</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
     })
     .join("");
   $("#empty").hidden = Boolean(list.length);
@@ -431,10 +525,11 @@ function render() {
 }
 function openProduction(id) {
   selectedId = id;
-  tab = "overview";
+  tab = clientReplyRequest(findProduction()) ? "decision" : "overview";
   edit = false;
   historyEvents = [];
   selectedRequestId =
+    clientReplyRequest(findProduction())?.id ||
     pendingFor(findProduction())[0]?.id ||
     requestsFor(findProduction())[0]?.id ||
     null;
@@ -539,7 +634,7 @@ function renderDialog() {
     contact = p.contact || {};
   let content = "";
   if (tab === "overview") {
-    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc((state.progress?.[p.id]?.clientContact === "reported_sent" ? "Awaiting client selection · booking unconfirmed" : null) || r?.title || p.nextAction || "Review the brief and resolve open questions.")}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
+    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc(clientReplyAction(p) || (state.progress?.[p.id]?.clientContact === "reported_sent" ? "Awaiting client selection · booking unconfirmed" : null) || r?.title || p.nextAction || "Review the brief and resolve open questions.")}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
   } else if (tab === "talents") {
     content = candidates.length
       ? `<p class="body-text">Internal screening notes. Use Client preview to review the presentation intended for the client. A suggestion does not confirm an application, client selection or booking.</p><div class="candidate-grid">${candidates
@@ -580,7 +675,7 @@ function renderDialog() {
     ? `<section class="approval-box"><p class="panel-label">YOUR DECISION · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<p>${r.type === "research_review" || r.type === "internal_note" ? "Approval applies to the internal review shown." : "You are approving this specific action and the content of this revision."} ${state.executionConnected ? "Execution is recorded separately." : "Approval is saved in the queue. External execution is not connected."}</p><label class="note-label" for="decision-note">Your note</label><textarea id="decision-note" class="approval-note" placeholder="Write a note for Codex about this draft…" aria-describedby="note-help">${rawEsc(decisionDrafts.get(instructionKey()) || "")}</textarea><div class="note-actions"><button class="button dark" data-save-instruction data-instruction-source="decision">Send note to Codex ↗</button><button class="button outline" data-tab="codex">View notes</button></div><p id="note-help">Send your note to Codex now, or attach it to a decision below.</p><div class="decision-actions"><strong>Record a decision</strong><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Approve ${icon("check")}</button><button class="button outline" data-decision="changes">Request changes</button><button class="button subtle" data-decision="reject">Reject this packet</button></div></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
     : "";
   $("#dialog-content").innerHTML =
-    `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${esc(p.title)}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(deadline(p).label)}</span></div><button class="dialog-close" data-close aria-label="Close dialog">×</button></header><nav class="dialog-tabs" aria-label="Production details">${[
+    `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${rawEsc(displayProductionName(p))}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(deadline(p).label)}</span></div><button class="dialog-close" data-close aria-label="Close dialog">×</button></header><div class="dialog-navigation"><nav class="dialog-tabs" aria-label="Production details">${[
       ["overview", "Overview"],
       ["presentation", "Client preview"],
       [
@@ -597,7 +692,7 @@ function renderDialog() {
       )
       .join(
         "",
-      )}</nav><div class="dialog-body">${picker}${content}${tab === "decision" || (tab === "overview" && r) ? decision : ""}${tab === "overview" ? `<button class="text-button source-link" data-archive>${p.stage === "archived" ? "Restore from admin archive" : "Move to admin archive"}</button><p class="dialog-sub">Archiving in this workspace does not change or close the role on Selfcast.</p>` : ""}</div>`;
+      )}</nav>${roleAccess(p)}</div><div class="dialog-body">${picker}${content}${tab === "decision" || (tab === "overview" && r) ? decision : ""}${tab === "overview" ? `<button class="text-button source-link" data-archive>${p.stage === "archived" ? "Restore from admin archive" : "Move to admin archive"}</button><p class="dialog-sub">Archiving in this workspace does not change or close the role on Selfcast.</p>` : ""}</div>`;
 }
 document.addEventListener("click", async (e) => {
   const addField = e.target.closest("[data-add-casting-field]");
