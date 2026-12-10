@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
 const root = new URL("../../admin/casting/", import.meta.url);
-async function workspace() {
+async function workspace(extraTalentDraft = false) {
   const dom = new JSDOM(readFileSync(new URL("index.html", root), "utf8"), {
     url: "https://example.test/admin/casting/",
     runScripts: "outside-only",
@@ -62,6 +62,17 @@ async function workspace() {
     },
     instructions: [],
   };
+  if (extraTalentDraft)
+    state.requests.unshift({
+      id: "TMsg",
+      productionId: "P1",
+      title: "Message to talent",
+      type: "talent_message",
+      status: "pending",
+      revision: 1,
+      payload: {},
+      blockers: [],
+    });
   dom.window.fetch = async () => ({ ok: true, json: async () => state });
   dom.window.setInterval = () => 0;
   dom.window.HTMLDialogElement.prototype.showModal = function () {
@@ -72,6 +83,23 @@ async function workspace() {
   return dom;
 }
 describe("Private client preview", () => {
+  it("uses the client-email context from its preview and allows a general production instruction", async () => {
+    const dom = await workspace(true),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="presentation"]').click();
+    d.querySelector('[data-tab="codex"]').click();
+    expect(d.querySelector(".instruction-context").textContent).toContain(
+      "Client selection",
+    );
+    const picker = d.querySelector("#action-picker");
+    picker.value = "";
+    picker.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    expect(d.querySelector(".instruction-context").textContent).toContain(
+      "General instruction for this production",
+    );
+    dom.window.close();
+  });
   it("keeps Codex instructions inside the selected case and preserves unsaved text between tabs", async () => {
     const dom = await workspace(),
       d = dom.window.document;

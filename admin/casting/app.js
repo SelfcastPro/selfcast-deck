@@ -379,7 +379,7 @@ function instructionPanel(p) {
     .filter((n) => n.productionId === p.id)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const reported = state.progress?.[p.id]?.clientContact === "reported_sent";
-  return `<section class="white-panel codex-panel"><p class="panel-label">MESSAGE CODEX</p><h3>Message Codex about this case</h3>${context ? `<div class="instruction-context"><strong>${esc(context.title)}</strong><small>${rawEsc((context.payload.recipients || []).join(", "))}</small><button class="text-button" data-review-context>Review this draft ↗</button></div>` : ""}<p class="body-text">Record a client update or give Codex instructions for this production. Messages stay with the case and are available to connected Codex workers at their next review.</p>${reported ? '<div class="workflow-state"><span>Client email reported sent</span><strong>In progress · booking unconfirmed</strong><small>Waiting for the client’s selection or your next update.</small></div>' : ""}<div class="instruction-list">${notes.map((n) => `<article class="instruction"><strong>${rawEsc(n.reportedBy || n.actor)}</strong>${n.contextTitle ? `<small>${esc(n.contextTitle)} · revision ${n.contextRevision}</small>` : ""}<small>${rawEsc(dateLabel(n.createdAt))} · ${n.status === "new" ? "Waiting for Codex" : "Read by Codex"}</small><p class="body-text">${rawEsc(n.body)}</p>${n.reply ? `<div class="codex-reply"><strong>Codex</strong><p class="body-text">${rawEsc(n.reply)}</p></div>` : ""}</article>`).join("")}</div><label class="body-text" for="codex-message">Your message</label><textarea class="approval-note" id="codex-message" maxlength="5000" rows="3" placeholder="For example: Please prepare this message to Sara for my approval.">${rawEsc(instructionDrafts.get(instructionKey()) || "")}</textarea>${!context || !["talent_message", "talent_invitation", "candidate_status"].includes(context.type) ? `<label class="reported-option"><input id="client-email-reported" type="checkbox"> Production update: I have already sent the client email</label>` : ""}<button class="button primary" data-save-instruction>Send instruction to Codex ↗</button><p class="dialog-sub">Your instruction is saved on this case. Sending to a talent is a separate action that requires the exact message to be approved.</p></section>`;
+  return `<section class="white-panel codex-panel"><p class="panel-label">MESSAGE CODEX</p><h3>Message Codex about this case</h3>${context ? `<div class="instruction-context"><strong>${esc(context.title)}</strong><small>${rawEsc((context.payload.recipients || []).join(", "))}</small><button class="text-button" data-review-context>Review this draft ↗</button></div>` : `<div class="instruction-context"><strong>${esc(p.title)}</strong><small>General instruction for this production</small></div>`}<p class="body-text">Record a client update or give Codex instructions for this production. Messages stay with the case and are available to connected Codex workers at their next review.</p>${reported ? '<div class="workflow-state"><span>Client email reported sent</span><strong>In progress · booking unconfirmed</strong><small>Waiting for the client’s selection or your next update.</small></div>' : ""}<div class="instruction-list">${notes.map((n) => `<article class="instruction"><strong>${rawEsc(n.reportedBy || n.actor)}</strong>${n.contextTitle ? `<small>${esc(n.contextTitle)} · revision ${n.contextRevision}</small>` : ""}<small>${rawEsc(dateLabel(n.createdAt))} · ${n.status === "new" ? "Waiting for Codex" : "Read by Codex"}</small><p class="body-text">${rawEsc(n.body)}</p>${n.reply ? `<div class="codex-reply"><strong>Codex</strong><p class="body-text">${rawEsc(n.reply)}</p></div>` : ""}</article>`).join("")}</div><label class="body-text" for="codex-message">Your message</label><textarea class="approval-note" id="codex-message" maxlength="5000" rows="3" placeholder="For example: Please prepare this message to Sara for my approval.">${rawEsc(instructionDrafts.get(instructionKey()) || "")}</textarea>${!context || !["talent_message", "talent_invitation", "candidate_status"].includes(context.type) ? `<label class="reported-option"><input id="client-email-reported" type="checkbox"> Production update: I have already sent the client email</label>` : ""}<button class="button primary" data-save-instruction>Send instruction to Codex ↗</button><p class="dialog-sub">Your instruction is saved on this case. Sending to a talent is a separate action that requires the exact message to be approved.</p></section>`;
 }
 function clientEmailFrame(r) {
   return `<iframe class="client-email-frame" title="Client email preview" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="/api/casting-admin?action=email_preview&amp;id=${encodeURIComponent(r.id)}&amp;revision=${r.revision}" loading="eager"></iframe>`;
@@ -506,7 +506,7 @@ function renderDialog() {
   }
   const picker =
     ["decision", "codex"].includes(tab) && requests.length
-      ? `<select id="action-picker" class="action-picker" aria-label="Choose review packet">${requests.map((x) => `<option value="${esc(x.id)}" ${x.id === selectedRequestId ? "selected" : ""}>${esc(x.title)} · ${esc(statusNames[x.status] || x.status)}</option>`).join("")}</select>`
+      ? `<select id="action-picker" class="action-picker" aria-label="Choose review packet">${tab === "codex" ? `<option value="" ${!selectedRequestId ? "selected" : ""}>Production overall</option>` : ""}${requests.map((x) => `<option value="${esc(x.id)}" ${x.id === selectedRequestId ? "selected" : ""}>${esc(x.title)} · ${esc(statusNames[x.status] || x.status)}</option>`).join("")}</select>`
       : "";
   const decision = r
     ? `<section class="approval-box"><p class="panel-label">YOUR DECISION · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<button class="text-button" data-tab="codex">Message Codex about this draft ↗</button><p>${r.type === "research_review" || r.type === "internal_note" ? "Approval applies to the internal review shown." : "You are approving this specific action and the content of this revision."} ${state.executionConnected ? "Execution is recorded separately." : "Approval is saved in the queue. External execution is not connected."}</p><textarea id="decision-note" class="approval-note" placeholder="Comment on your approval decision. Use Message Codex for instructions." aria-label="Decision comment"></textarea><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Approve ${icon("check")}</button><button class="button outline" data-decision="changes">Request changes</button><button class="button subtle" data-decision="reject">Reject this packet</button></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
@@ -563,7 +563,8 @@ document.addEventListener("click", async (e) => {
         body,
         clientEmailReportedSent: $("#client-email-reported")?.checked || false,
       });
-      if ((instructionDrafts.get(draftKey) || "").trim() === body) instructionDrafts.delete(draftKey);
+      if ((instructionDrafts.get(draftKey) || "").trim() === body)
+        instructionDrafts.delete(draftKey);
       await refresh();
       toast("Instruction saved on this case for Codex.");
     } catch (error) {
@@ -602,6 +603,10 @@ document.addEventListener("click", async (e) => {
   const tabBtn = e.target.closest("[data-tab]");
   if (tabBtn) {
     tab = tabBtn.dataset.tab;
+    if (tab === "presentation")
+      selectedRequestId =
+        requestsFor(findProduction()).find((r) => r.type === "customer_email")
+          ?.id || selectedRequestId;
     edit = false;
     if (tab === "history") {
       historyEvents = [];
@@ -764,7 +769,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "action-picker") {
-    selectedRequestId = e.target.value;
+    selectedRequestId = e.target.value || null;
     edit = false;
     renderDialog();
   }

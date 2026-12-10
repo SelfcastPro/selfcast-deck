@@ -12,6 +12,7 @@ import {
   executeTransition,
   approvalBlockers,
   view,
+  fingerprint,
   prepare,
   instruction,
 } from "./domain.mjs";
@@ -240,6 +241,30 @@ describe("Casting approval lifecycle", () => {
     store = await createStore({ filename: path });
     expect((await store.read()).productions.P1.title).toBe(project.title);
     expect((await store.history("P1")).length).toBe(2);
+  });
+  it("rejects a portrait/brief refresh prepared against an older production snapshot", async () => {
+    await setup();
+    const old = (await store.read()).productions.P1;
+    await tx((s) =>
+      ingest(
+        s,
+        { productions: [{ ...project, title: "A newer brief" }] },
+        worker,
+      ),
+    );
+    await expect(
+      tx((s) =>
+        ingest(
+          s,
+          {
+            productions: [{ ...old, title: "Stale refresh" }],
+            expectedProductionHashes: { P1: fingerprint(old) },
+          },
+          worker,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "stale_production" });
+    expect((await store.read()).productions.P1.title).toBe("A newer brief");
   });
   it("never lets the worker approve its own request", async () => {
     const r = await setup();
