@@ -1925,3 +1925,82 @@ footer {
     gap: 0;
   }
 }
+
+/* Clear search and note actions in the casting workspace. */
+#find-casting {
+  margin-left: auto;
+}
+.casting-search {
+  margin-bottom: 24px;
+}
+.casting-search > label,
+.note-label {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+.casting-search .search {
+  width: 100%;
+  margin: 0;
+  border: 1px solid #bdcfc4;
+  padding: 15px 17px;
+  box-shadow: 0 3px 12px #172a2706;
+}
+.casting-search .search:focus-within {
+  outline: 2px solid #527b6b;
+  outline-offset: 2px;
+}
+.casting-search .search input {
+  font-size: 15px;
+  min-width: 0;
+}
+.casting-search p {
+  color: #61756a;
+  font-size: 12px;
+  margin: 9px 0 0;
+}
+#clear-search {
+  background: #ecf0e9;
+  color: #254c3e;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+.search-match {
+  font-size: 11px;
+  color: #51685b;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.note-actions .button {
+  font-size: 12px;
+}
+.decision-actions {
+  margin-top: 20px;
+  padding-top: 17px;
+  border-top: 1px solid #d3ddce;
+}
+.decision-actions > strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 9px;
+}
+.approval-box .text-button {
+  color: #254c3e;
+}
+@media (max-width: 700px) {
+  #find-casting {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+  .casting-search .search input {
+    font-size: 13px;
+  }
+}

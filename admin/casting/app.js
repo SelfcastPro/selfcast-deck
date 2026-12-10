@@ -102,6 +102,7 @@ let state = { productions: [], requests: [] },
   historyEvents = [],
   busy = false;
 const instructionDrafts = new Map();
+const decisionDrafts = new Map();
 const instructionKey = () =>
   selectedId + ":" + (selectedRequestId || "production");
 const requestsFor = (p) =>
@@ -257,6 +258,77 @@ function setView(next) {
   render();
   $(".sidebar").classList.remove("open");
 }
+const searchText = (value) =>
+  String(value ?? "")
+    .toLocaleLowerCase("en-GB")
+    .normalize("NFKD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/æ/g, "ae")
+    .replace(/ø/g, "o");
+function searchEntries(p) {
+  const entries = [];
+  const add = (label, value) => {
+    if (typeof value === "string" || typeof value === "number") {
+      const original = String(value);
+      if (original.trim())
+        entries.push({
+          label,
+          text: original,
+          folded: searchText(original + " " + tr(original)),
+        });
+    } else if (Array.isArray(value)) value.forEach((v) => add(label, v));
+    else if (value && typeof value === "object")
+      Object.entries(value)
+        .filter(
+          ([key]) =>
+            !/image|photo|portrait|html|attachment|hash|token|password/i.test(
+              key,
+            ),
+        )
+        .forEach(([, v]) => add(label, v));
+  };
+  [
+    [
+      "Production",
+      [p.id, p.title, p.brand, p.brands, p.client, p.product, p.kind, p.stage],
+    ],
+    ["Brief", [p.brief, p.requirements, p.openIssues, p.nextAction]],
+    ["Location", [p.countries, p.location]],
+    ["Fee & dates", [p.fee, p.timing]],
+    ["Contact", p.contact],
+    ["Role", p.roles],
+    ["Source", p.sources],
+    ["Talent", p.candidates],
+    [
+      "Draft",
+      requestsFor(p).map((r) => [
+        r.id,
+        r.title,
+        r.type,
+        r.payload,
+        r.decision?.note,
+      ]),
+    ],
+    [
+      "Note",
+      (state.instructions || [])
+        .filter((n) => n.productionId === p.id)
+        .map((n) => [n.body, n.reply]),
+    ],
+  ].forEach(([label, value]) => add(label, value));
+  return entries;
+}
+function matchingEntry(p, query) {
+  const terms = searchText(query).trim().split(/\s+/).filter(Boolean);
+  const entries = searchEntries(p);
+  if (
+    !terms.every((term) => entries.some((entry) => entry.folded.includes(term)))
+  )
+    return null;
+  return entries.find((entry) =>
+    terms.some((term) => entry.folded.includes(term)),
+  );
+}
 function render() {
   const pending = state.requests.filter((x) => x.status === "pending");
   $("#nav-count").textContent = pending.length;
@@ -280,38 +352,31 @@ function render() {
   document
     .querySelectorAll("[data-view]")
     .forEach((x) => x.classList.toggle("active", x.dataset.view === view));
-  const [kicker, title] = titles[view] || titles.overview;
+  const query = $("#search").value.trim();
+  const [kicker, title] = query
+    ? ["SEARCHING ALL PRODUCTIONS", "Search results"]
+    : titles[view] || titles.overview;
+  $("#clear-search").hidden = !query;
   $("#section-kicker").textContent = kicker;
   $("#section-title").textContent = title;
-  const query = $("#search").value.toLocaleLowerCase("en-GB");
+  const matches = new Map();
   let list = state.productions.filter((p) => {
-    const matches =
-      !query ||
-      [
-        tr(p.title),
-        p.id,
-        short(p.countries, 1000),
-        tr(p.kind),
-        p.contact?.person,
-        p.contact?.email,
-      ]
-        .join(" ")
-        .toLocaleLowerCase("en-GB")
-        .includes(query);
-    return (
-      matches &&
-      (view === "pending"
-        ? pendingFor(p).length
-        : view === "live"
-          ? p.stage === "live"
-          : view === "draft"
-            ? ["draft", "research", "unknown"].includes(p.stage)
-            : view === "archive"
-              ? p.stage === "archived" || p.historicalSource
-              : view === "all"
-                ? true
-                : p.stage !== "archived" && !p.historicalSource)
-    );
+    if (query) {
+      const entry = matchingEntry(p, query);
+      if (entry) matches.set(p.id, entry);
+      return Boolean(entry);
+    }
+    return view === "pending"
+      ? pendingFor(p).length
+      : view === "live"
+        ? p.stage === "live"
+        : view === "draft"
+          ? ["draft", "research", "unknown"].includes(p.stage)
+          : view === "archive"
+            ? p.stage === "archived" || p.historicalSource
+            : view === "all"
+              ? true
+              : p.stage !== "archived" && !p.historicalSource;
   });
   const sort = $("#sort").value;
   list.sort((a, b) =>
@@ -327,7 +392,9 @@ function render() {
           ) ||
           tr(a.title).localeCompare(tr(b.title), "en-GB"),
   );
-  $("#result-count").textContent = list.length + " productions";
+  $("#result-count").textContent =
+    list.length +
+    (query ? " matches · including archived productions" : " productions");
   $("#load-more").hidden = list.length <= limit;
   $("#production-grid").innerHTML = list
     .slice(0, limit)
@@ -343,12 +410,13 @@ function render() {
             ? "Approved · awaiting execution"
             : p.nextAction || "Open the production to review its status");
       const due = deadline(p);
-      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Open ${esc(p.title)}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${esc(p.title)}</h3><div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} to review</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
+      return `<button class="production-card" data-open="${esc(p.id)}" aria-label="Open ${esc(p.title)}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${esc(p.title)}</h3>${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${open.length ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${open.length ? `<span class="request-count">${open.length} to review</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
     })
     .join("");
   $("#empty").hidden = Boolean(list.length);
-  $("#empty").innerHTML =
-    view === "pending"
+  $("#empty").innerHTML = query
+    ? `<strong>No matches for “${rawEsc(query)}”.</strong>Try a brand, production, person or a word from the brief.`
+    : view === "pending"
       ? "<strong>You are up to date.</strong>New review packets will appear in this queue."
       : "<strong>Nothing here yet.</strong>Try another filter or search. The history is preserved.";
   $("#notice").hidden = state.environment !== "local";
@@ -509,7 +577,7 @@ function renderDialog() {
       ? `<select id="action-picker" class="action-picker" aria-label="Choose review packet">${tab === "codex" ? `<option value="" ${!selectedRequestId ? "selected" : ""}>Production overall</option>` : ""}${requests.map((x) => `<option value="${esc(x.id)}" ${x.id === selectedRequestId ? "selected" : ""}>${esc(x.title)} · ${esc(statusNames[x.status] || x.status)}</option>`).join("")}</select>`
       : "";
   const decision = r
-    ? `<section class="approval-box"><p class="panel-label">YOUR DECISION · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<button class="text-button" data-tab="codex">Message Codex about this draft ↗</button><p>${r.type === "research_review" || r.type === "internal_note" ? "Approval applies to the internal review shown." : "You are approving this specific action and the content of this revision."} ${state.executionConnected ? "Execution is recorded separately." : "Approval is saved in the queue. External execution is not connected."}</p><textarea id="decision-note" class="approval-note" placeholder="Comment on your approval decision. Use Message Codex for instructions." aria-label="Decision comment"></textarea><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Approve ${icon("check")}</button><button class="button outline" data-decision="changes">Request changes</button><button class="button subtle" data-decision="reject">Reject this packet</button></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
+    ? `<section class="approval-box"><p class="panel-label">YOUR DECISION · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<p>${r.type === "research_review" || r.type === "internal_note" ? "Approval applies to the internal review shown." : "You are approving this specific action and the content of this revision."} ${state.executionConnected ? "Execution is recorded separately." : "Approval is saved in the queue. External execution is not connected."}</p><label class="note-label" for="decision-note">Your note</label><textarea id="decision-note" class="approval-note" placeholder="Write a note for Codex about this draft…" aria-describedby="note-help">${rawEsc(decisionDrafts.get(instructionKey()) || "")}</textarea><div class="note-actions"><button class="button dark" data-save-instruction data-instruction-source="decision">Send note to Codex ↗</button><button class="button outline" data-tab="codex">View notes</button></div><p id="note-help">Send your note to Codex now, or attach it to a decision below.</p><div class="decision-actions"><strong>Record a decision</strong><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Approve ${icon("check")}</button><button class="button outline" data-decision="changes">Request changes</button><button class="button subtle" data-decision="reject">Reject this packet</button></div></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
     : "";
   $("#dialog-content").innerHTML =
     `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${esc(p.title)}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(deadline(p).label)}</span></div><button class="dialog-close" data-close aria-label="Close dialog">×</button></header><nav class="dialog-tabs" aria-label="Production details">${[
@@ -550,7 +618,13 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-save-instruction]")) {
     if (busy) return;
-    const body = $("#codex-message").value.trim();
+    const fromDecision =
+      e.target.closest("[data-save-instruction]").dataset.instructionSource ===
+      "decision";
+    const drafts = fromDecision ? decisionDrafts : instructionDrafts;
+    const body = $(
+      fromDecision ? "#decision-note" : "#codex-message",
+    ).value.trim();
     const draftKey = instructionKey();
     if (!body) return toast("Write a message for Codex first.", true);
     busy = true;
@@ -561,12 +635,13 @@ document.addEventListener("click", async (e) => {
         contextExpectedRevision: findRequest()?.revision,
         contextExpectedHash: findRequest()?.contentHash,
         body,
-        clientEmailReportedSent: $("#client-email-reported")?.checked || false,
+        clientEmailReportedSent:
+          !fromDecision && ($("#client-email-reported")?.checked || false),
       });
-      if ((instructionDrafts.get(draftKey) || "").trim() === body)
-        instructionDrafts.delete(draftKey);
+      if ((drafts.get(draftKey) || "").trim() === body) drafts.delete(draftKey);
+      if (fromDecision && !edit && instructionKey() === draftKey) tab = "codex";
       await refresh();
-      toast("Instruction saved on this case for Codex.");
+      toast("Note saved on this case for Codex.");
     } catch (error) {
       toast(error.message, true);
     } finally {
@@ -766,6 +841,8 @@ $("#production-dialog").addEventListener("close", () => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "codex-message")
     instructionDrafts.set(instructionKey(), e.target.value);
+  if (e.target.id === "decision-note")
+    decisionDrafts.set(instructionKey(), e.target.value);
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "action-picker") {
@@ -774,6 +851,16 @@ document.addEventListener("change", (e) => {
     renderDialog();
   }
   if (e.target.id === "sort") render();
+});
+$("#clear-search").addEventListener("click", () => {
+  $("#search").value = "";
+  limit = 18;
+  render();
+  $("#search").focus();
+});
+$("#find-casting").addEventListener("click", () => {
+  $("#search").scrollIntoView({ block: "center" });
+  $("#search").focus();
 });
 $("#search").addEventListener("input", () => {
   limit = 18;

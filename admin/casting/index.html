@@ -102,15 +102,10 @@
           <div class="breadcrumb">
             Selfcast Pro <span>/</span> Casting Admin
           </div>
-          <label class="search"
-            ><span data-icon="search"></span
-            ><input
-              id="search"
-              type="search"
-              placeholder="Find a production…"
-              aria-label="Search productions" /></label
-          ><time id="today"></time
-          ><button
+          <button id="find-casting" class="button outline">
+            Find a casting <span data-icon="search"></span></button
+          ><time id="today"></time>
+          <button
             id="mobile-nav"
             class="icon-button"
             aria-label="Show navigation"
@@ -178,6 +173,30 @@
           </section>
           <div id="notice" class="notice" hidden></div>
           <section class="production-area">
+            <div class="casting-search">
+              <label for="search">Find a casting</label>
+              <div class="search">
+                <span data-icon="search"></span
+                ><input
+                  id="search"
+                  type="search"
+                  placeholder="Search brands, productions, people or words…"
+                  aria-label="Search all castings"
+                  aria-describedby="search-help"
+                /><button
+                  id="clear-search"
+                  type="button"
+                  aria-label="Clear search"
+                  hidden
+                >
+                  Clear
+                </button>
+              </div>
+              <p id="search-help">
+                Search all productions, briefs, contacts and notes — including
+                the archive.
+              </p>
+            </div>
             <div class="section-heading">
               <div>
                 <span class="eyebrow" id="section-kicker">YOUR WORKSPACE</span>
