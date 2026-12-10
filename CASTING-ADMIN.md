@@ -64,3 +64,13 @@ An explicitly connected worker must claim an approved revision with `operation: 
 ## Verification
 
 `npm run test:casting` covers durable reloads, concurrent decisions, stale revisions, worker/human separation, authenticated photos, CSRF, password/session handling, missing configuration, immutable contact-not flags, approval invalidation, archive recovery and execution receipts. The PostgreSQL deployment connection must also be exercised with a real configured preview database before live use; local SQLite tests do not prove hosted readiness.
+
+## Visual client email
+
+The original Selfcast symbol and wordmark are bundled unchanged from the official website. Never recreate the wordmark with text or substitute a letter icon. The PNG is a faithful render for email compatibility; dark/light original SVG variants are used in the UI.
+
+A customer-email payload can contain `emailPresentation` (version, title, opening, closing and talent snapshots). Saving generates canonical `body`, `emailHtml` and `emailAttachments` before computing the revision hash. The same saved HTML is shown in the authenticated `GET email_preview&id=...&revision=...` route. Preview substitutes protected image endpoints for CID references; a future approved delivery adapter must attach the matching private media bytes and official PNG using the saved CID manifest. This release adds no sender or delivery adapter. Never email protected admin image URLs.
+
+Each talent has a separate `profileUrl`. `Requested videos and photos` appears only when `hasRequestedMaterial` is explicitly true and a real role-specific `requestedMaterialUrl` is present. URL existence alone is not upload evidence. Preserve the observed material verification time and independently verify customer access before approval. Unknown or absent uploads produce no client-facing material button. Optional casting fields contain only labels and values relevant to the specific brief; blank fields are omitted. Review the actual portrait before delivery, preserve its aspect ratio, and use a better source photo when available rather than stretching or inventing one.
+
+The sticky Message Codex tab is available from every production subview. The selected review packet is displayed as context and saved as `contextRequestId`, `contextRevision` and `contextTitle`. Instructions do not execute or approve an outbound message. Unsaved instruction text survives tab changes within the case.

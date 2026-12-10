@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { composeClientMail, clientMailBlockers } from "./client-mail.mjs";
 
 export class Problem extends Error {
   constructor(status, code, message) {
@@ -161,6 +162,19 @@ function saveRequest(state, body, actor) {
     Array.isArray(payload)
   )
     fail("invalid_payload", "The specific review packet is missing.");
+  if (type === "customer_email" && payload.emailPresentation) {
+    try {
+      const email = composeClientMail(payload.emailPresentation);
+      payload.body = email.text;
+      payload.emailHtml = email.html;
+      payload.emailAttachments = email.attachments;
+    } catch {
+      fail(
+        "invalid_presentation",
+        "Complete the client email presentation before saving.",
+      );
+    }
+  }
   if (JSON.stringify(payload).length > 400000)
     fail("payload_too_large", "The review packet is too large.");
   if (body.dueAt && !Number.isFinite(Date.parse(body.dueAt)))
@@ -395,6 +409,7 @@ export function approvalBlockers(request, production, progress) {
         "The automatically triggered message and sending route are not verified.",
       );
     if (request.type === "customer_email") {
+      blocks.push(...clientMailBlockers(p, production));
       if (
         !p.customerShareLink ||
         !p.shareLinkVerifiedAt ||
@@ -809,6 +824,27 @@ export function instruction(state, body, actor) {
       reportedAt: note.createdAt,
       reportedBy: note.reportedBy,
     };
+  }
+  if (body.contextRequestId) {
+    const context = state.requests[body.contextRequestId];
+    if (!context || context.productionId !== body.productionId)
+      fail(
+        "invalid_context",
+        "The selected draft must belong to this production.",
+      );
+    if (
+      context.revision !== body.contextExpectedRevision ||
+      context.contentHash !== body.contextExpectedHash
+    )
+      fail(
+        "stale_context",
+        "This draft changed while you were writing. Reopen it before attaching your instruction.",
+        409,
+      );
+    note.contextRequestId = context.id;
+    note.contextRevision = context.revision;
+    note.contextTitle = context.title;
+    note.contextContentHash = context.contentHash;
   }
   state.instructions[id] = note;
   // A note or a reported email must never archive a production, book talent or execute an action.
