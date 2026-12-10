@@ -108,6 +108,24 @@ const instructionKey = () =>
 const requestsFor = (p) =>
   state.requests.filter((x) => x.productionId === p.id);
 const pendingFor = (p) => requestsFor(p).filter((x) => x.status === "pending");
+
+// A real client reply awaiting a matching review takes priority over an earlier sent-email report.
+const clientReplyRequest = (p) => {
+  const reply = p.clientCorrespondenceEvidence?.reply;
+  if (!reply?.id || !reply.received_at) return null;
+  return pendingFor(p).find((r) =>
+    ["followup_email", "customer_email", "customer_selection", "internal_note"].includes(r.type) &&
+    (r.payload?.clientReplyReceivedAt === reply.received_at ||
+      r.payload?.correspondenceEvidence?.reply?.id === reply.id),
+  ) || null;
+};
+const clientReplyAction = (p) => {
+  const request = clientReplyRequest(p);
+  return request ? (request.type === "internal_note"
+    ? "Urgent · client replied — review message"
+    : "Urgent · client replied — response needs approval") : null;
+};
+
 const findProduction = () => state.productions.find((x) => x.id === selectedId);
 const findRequest = () =>
   state.requests.find((x) => x.id === selectedRequestId);
@@ -386,7 +404,8 @@ function render() {
         ? (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
           )
-        : Number(pendingFor(b).length > 0) - Number(pendingFor(a).length > 0) ||
+        : Number(Boolean(clientReplyRequest(b))) - Number(Boolean(clientReplyRequest(a))) ||
+          Number(pendingFor(b).length > 0) - Number(pendingFor(a).length > 0) ||
           (deadline(a).value || "9999").localeCompare(
             deadline(b).value || "9999",
           ) ||
@@ -402,6 +421,7 @@ function render() {
       const open = pendingFor(p),
         latest = requestsFor(p).find((r) => r.status === "approved"),
         action =
+          clientReplyAction(p) ||
           (state.progress?.[p.id]?.clientContact === "reported_sent"
             ? "Awaiting client selection · booking unconfirmed"
             : null) ||
@@ -431,10 +451,11 @@ function render() {
 }
 function openProduction(id) {
   selectedId = id;
-  tab = "overview";
+  tab = clientReplyRequest(findProduction()) ? "decision" : "overview";
   edit = false;
   historyEvents = [];
   selectedRequestId =
+    clientReplyRequest(findProduction())?.id ||
     pendingFor(findProduction())[0]?.id ||
     requestsFor(findProduction())[0]?.id ||
     null;
@@ -539,7 +560,7 @@ function renderDialog() {
     contact = p.contact || {};
   let content = "";
   if (tab === "overview") {
-    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc((state.progress?.[p.id]?.clientContact === "reported_sent" ? "Awaiting client selection · booking unconfirmed" : null) || r?.title || p.nextAction || "Review the brief and resolve open questions.")}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
+    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc(clientReplyAction(p) || (state.progress?.[p.id]?.clientContact === "reported_sent" ? "Awaiting client selection · booking unconfirmed" : null) || r?.title || p.nextAction || "Review the brief and resolve open questions.")}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
   } else if (tab === "talents") {
     content = candidates.length
       ? `<p class="body-text">Internal screening notes. Use Client preview to review the presentation intended for the client. A suggestion does not confirm an application, client selection or booking.</p><div class="candidate-grid">${candidates

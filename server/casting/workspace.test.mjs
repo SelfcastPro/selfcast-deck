@@ -293,3 +293,40 @@ describe("Finding castings and leaving notes", () => {
     dom.window.close();
   });
 });
+
+
+describe("Client reply approval priority", () => {
+  it("puts a verified client reply in For approval first and opens its response draft", async () => {
+    const received = "2026-12-10T15:13:45Z";
+    const dom = await workspace(false, (s) => {
+      s.productions[0].stage = "live";
+      s.productions[0].clientCorrespondenceEvidence = {
+        reply: { id: "client-reply-1", received_at: received },
+      };
+      s.progress = { P1: { clientContact: "reported_sent", booking: "unconfirmed" } };
+      s.productions.push({ id: "P2", title: "Earlier routine approval", stage: "draft", candidates: [] });
+      s.requests.push({ id: "Routine", productionId: "P2", title: "Older routine item", type: "internal_note", status: "pending", revision: 1, dueAt: "2026-12-01T10:00:00Z", payload: {}, blockers: [] });
+      s.requests.push({ id: "ClientReply", productionId: "P1", title: "Reply to the client", type: "followup_email", status: "pending", revision: 1, payload: { clientReplyReceivedAt: received, body: "Exact proposed reply" }, blockers: [] });
+    });
+    const d = dom.window.document;
+    d.querySelector('[data-view="pending"]').click();
+    const card = d.querySelector('#production-grid .production-card');
+    expect(card.dataset.open).toBe("P1");
+    expect(card.textContent).toContain("Urgent · client replied — response needs approval");
+    expect(card.textContent).not.toContain("Awaiting client selection");
+    card.click();
+    expect(d.querySelector("#action-picker").value).toBe("ClientReply");
+    d.querySelector('[data-tab="overview"]').click();
+    expect(d.querySelector(".sidebar-facts").textContent).toContain("Urgent · client replied — response needs approval");
+    dom.window.close();
+  });
+  it("keeps a sent-email report distinct from a real client reply", async () => {
+    const dom = await workspace(false, (s) => {
+      s.progress = { P1: { clientContact: "reported_sent", booking: "unconfirmed" } };
+    });
+    const card = dom.window.document.querySelector('[data-open="P1"]');
+    expect(card.textContent).toContain("Awaiting client selection · booking unconfirmed");
+    expect(card.textContent).not.toContain("Urgent · client replied");
+    dom.window.close();
+  });
+});
