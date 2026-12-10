@@ -605,7 +605,7 @@ function castingFieldRow(field = {}) {
 }
 function emailPresentationEditor(r, candidates) {
   const model = r.payload.emailPresentation;
-  return `<label class="body-text">Opening message<textarea class="approval-note" id="email-opening" rows="4">${rawEsc(model.opening)}</textarea></label>${candidates
+  return `<label class="body-text">Client name<input class="approval-note" id="email-recipient-name" maxlength="150" value="${rawEsc(model.recipientName || "")}" placeholder="Client’s name for the greeting"></label><label class="body-text">Client role link<input class="approval-note" id="email-role-link" type="url" value="${rawEsc(model.roleUrl || r.payload.customerShareLink || "")}" placeholder="https://producer.selfcast.com/production/…/role/…"></label><label class="body-text">Opening message<textarea class="approval-note" id="email-opening" rows="4">${rawEsc(model.opening)}</textarea></label>${candidates
     .map((c) => {
       const current = model.talents.find((t) => t.talentId === c.talentId);
       const fields = current?.extraFields || [];
@@ -620,6 +620,8 @@ function presentationFromEditor(r, selection) {
   if (!model) return null;
   return {
     ...model,
+    recipientName: $("#email-recipient-name").value.trim(),
+    roleUrl: $("#email-role-link").value.trim() || null,
     opening: $("#email-opening").value,
     closing: $("#email-closing").value,
     talents: selection.map((c) => {
@@ -769,8 +771,17 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (e.target.closest("[data-reset-talents]")) {
-    talentSelectionDrafts.delete(p.id);
-    renderDialog();
+    if (busy) return;
+    busy = true;
+    try {
+      await refresh();
+      talentSelectionDrafts.delete(p.id);
+      renderDialog();
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      busy = false;
+    }
     return;
   }
   if (e.target.closest("[data-save-talent-selection]")) {
@@ -981,7 +992,15 @@ document.addEventListener("click", async (e) => {
           subject: $("#edit-subject").value,
           body: $("#edit-body")?.value || r.payload.body,
           ...(r.payload.emailPresentation
-            ? { emailPresentation: presentationFromEditor(r, selection) }
+            ? {
+                emailPresentation: presentationFromEditor(r, selection),
+                customerShareLink: $("#email-role-link").value.trim(),
+                shareLinkVerifiedAt:
+                  $("#email-role-link").value.trim() ===
+                  r.payload.customerShareLink
+                    ? r.payload.shareLinkVerifiedAt
+                    : null,
+              }
             : {}),
         },
       });

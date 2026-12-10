@@ -518,6 +518,7 @@ describe("Consistent talent selection", () => {
       ).toContain("Your saved selection");
       d.querySelector("[data-clear-talents]").click();
       d.querySelector("[data-reset-talents]").click();
+      await new Promise((r) => setTimeout(r, 0));
       expect(d.querySelector('[data-casting-talent-id="T1"]').checked).toBe(
         true,
       );
@@ -539,4 +540,66 @@ describe("Consistent talent selection", () => {
       dom.window.close();
     },
   );
+});
+
+describe("Latest casting choices and client mail details", () => {
+  it("loads the latest saved selection and candidate pool when resetting an open casting", async () => {
+    let fixture;
+    const dom = await workspace(false, (s) => {
+        fixture = s;
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="talents"]').click();
+    d.querySelector("[data-clear-talents]").click();
+    fixture.productions[0].workspaceSelection = {
+      talentIds: ["T2"],
+      version: 5,
+    };
+    fixture.selectionCandidateHashes.P1 = "newpool";
+    d.querySelector("[data-reset-talents]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(d.querySelector('[data-casting-talent-id="T2"]').checked).toBe(true);
+    expect(d.querySelector('[data-casting-talent-id="T1"]').checked).toBe(
+      false,
+    );
+    d.querySelector("[data-save-talent-selection]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dom.calls[0].body).toMatchObject({
+      talentIds: ["T2"],
+      expectedVersion: 5,
+      expectedCandidateHash: "newpool",
+    });
+    dom.window.close();
+  });
+  it("saves the customer name and role link as a reviewable email revision", async () => {
+    const oldLink = "https://producer.selfcast.com/production/P1/role/ROLE1",
+      newLink = "https://producer.selfcast.com/production/P1/role/ROLE2";
+    const dom = await workspace(false, (s) => {
+        s.requests[0].payload.customerShareLink = oldLink;
+        s.requests[0].payload.shareLinkVerifiedAt = "previous verification";
+        s.requests[0].payload.emailPresentation = {
+          version: 1,
+          title: "Casting",
+          opening: "Our selection.",
+          closing: "Selfcast",
+          talents: [],
+        };
+      }),
+      d = dom.window.document;
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="decision"]').click();
+    d.querySelector("[data-edit]").click();
+    d.querySelector("#email-recipient-name").value = "Riley";
+    d.querySelector("#email-role-link").value = newLink;
+    d.querySelector("[data-save-edit]").click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dom.calls[0].url).toContain("action=revise");
+    expect(dom.calls[0].body.payload).toMatchObject({
+      customerShareLink: newLink,
+      shareLinkVerifiedAt: null,
+      emailPresentation: { recipientName: "Riley", roleUrl: newLink },
+    });
+    dom.window.close();
+  });
 });

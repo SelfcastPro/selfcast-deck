@@ -19,6 +19,8 @@ const candidate = {
 };
 const model = () => ({
   version: 1,
+  recipientName: "Alex",
+  roleUrl: "https://producer.selfcast.com/production/P1/role/ROLE1",
   title: "Example production",
   opening: "Hi Alex,\n\nHere is our selection.",
   talents: [structuredClone(candidate)],
@@ -35,6 +37,43 @@ describe("Canonical client email", () => {
     expect(email.text).toContain("View profile: " + candidate.profileUrl);
     expect(email.text).toContain("Height: 180 cm");
     expect(email.attachments).toHaveLength(2);
+  });
+  it("personalises the greeting once and places the real role link below the talent cards", () => {
+    const m = model();
+    m.recipientName = "Riley & Co";
+    const email = composeClientMail(m);
+    expect(email.text).toMatch(/^Hi Riley & Co,\n\nHere is our selection/);
+    expect(email.text).not.toContain("Hi Alex");
+    expect(email.html).toContain("Hi Riley &amp; Co,");
+    expect(email.html.indexOf("View role &amp; all talents")).toBeGreaterThan(
+      email.html.indexOf("Requested videos and photos"),
+    );
+    expect(email.text).toContain("View role and all talents: " + m.roleUrl);
+    for (const roleUrl of [
+      "javascript:alert(1)",
+      "https://producer.selfcast.com/admin/production/P1/role/ROLE1",
+      "https://other.example.test/production/P1/role/ROLE1",
+    ])
+      expect(() => composeClientMail({ ...m, roleUrl })).toThrow();
+  });
+  it("keeps missing recipient names and mismatched role links out of approval", () => {
+    const m = model();
+    delete m.recipientName;
+    const email = composeClientMail(m),
+      p = {
+        emailPresentation: m,
+        ...{
+          body: email.text,
+          emailHtml: email.html,
+          emailAttachments: email.attachments,
+        },
+        talentIds: ["T1"],
+        roleIds: ["OTHER"],
+        customerShareLink: m.roleUrl,
+      };
+    const blocks = clientMailBlockers(p, { candidates: [] }).join(" ");
+    expect(blocks).toContain("client’s name");
+    expect(blocks).toContain("actual client role link");
   });
   it("hides requested-material links unless an upload is explicitly documented", () => {
     const m = model();
@@ -59,6 +98,7 @@ describe("Canonical client email", () => {
     const m = model(),
       email = composeClientMail(m),
       p = {
+        customerShareLink: m.roleUrl,
         emailPresentation: m,
         body: email.text,
         emailHtml: email.html,
