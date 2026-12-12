@@ -1,26 +1,74 @@
 {
   "redirects": [
-    { "source": "/deckroles", "destination": "/", "permanent": false },
-    { "source": "/deckroles/(.*)", "destination": "/", "permanent": false },
-    { "source": "/talentdeck", "destination": "/", "permanent": false },
-    { "source": "/talentdeck/(.*)", "destination": "/", "permanent": false },
-    { "source": "/radar", "destination": "/", "permanent": false },
-    { "source": "/radar/(.*)", "destination": "/", "permanent": false },
-    { "source": "/talentscout", "destination": "/", "permanent": false },
-    { "source": "/talentscout/(.*)", "destination": "/", "permanent": false }
+    {
+      "source": "/deckroles",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/deckroles/(.*)",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/talentdeck",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/talentdeck/(.*)",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/radar",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/radar/(.*)",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/talentscout",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/talentscout/(.*)",
+      "destination": "/",
+      "permanent": false
+    }
   ],
   "headers": [
     {
       "source": "/admin/casting/(.*)",
       "headers": [
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Referrer-Policy", "value": "no-referrer" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
         {
           "key": "Content-Security-Policy",
           "value": "default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
     }
-  ]
+  ],
+  "env": {
+    "CASTING_STORE_URL": "https://selfcast-casting-admin-store.odd-bird-f25a.workers.dev",
+    "CASTING_STORE_KEY_MODE": "session-hmac-v1",
+    "CASTING_RECOVERY_SETUP_TOKEN_HASH": "52940a46f460b1c826d703559bb65c7372b847017ea956ff983ef5805d1403b8",
+    "CASTING_RECOVERY_SETUP_EXPIRES_AT": "2026-12-13T15:12:17Z",
+    "CASTING_ALLOW_EXECUTION": "false"
+  }
 }

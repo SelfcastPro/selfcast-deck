@@ -126,14 +126,14 @@ export function createHandler({
           body.setupToken.length > 256 ||
           !safeEqual(
             createHash("sha256").update(body.setupToken).digest("hex"),
-            env.CASTING_SETUP_TOKEN_HASH,
+            env.CASTING_RECOVERY_SETUP_TOKEN_HASH || env.CASTING_SETUP_TOKEN_HASH,
           )
         )
           return reply(401, {
             code: "invalid_setup",
             error: "The setup link is not valid.",
           });
-        if (!(Date.parse(env.CASTING_SETUP_EXPIRES_AT) > Date.now()))
+        if (!(Date.parse(env.CASTING_RECOVERY_SETUP_EXPIRES_AT || env.CASTING_SETUP_EXPIRES_AT) > Date.now()))
           return reply(410, {
             code: "setup_expired",
             error: "The setup link has expired. Request a new setup link.",

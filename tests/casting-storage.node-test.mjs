@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { createD1Store, delta, splitState } from "../cloudflare/d1-store.mjs";
 import worker from "../cloudflare/worker.mjs";
-import { createCloudflareStore } from "../server/casting/cloudflare-store.mjs";
+import { createCloudflareStore, configuredStoreToken } from "../server/casting/cloudflare-store.mjs";
 import { createHandler } from "../server/casting/handler.mjs";
 import { hashPassword } from "../server/casting/auth.mjs";
 import { preflight } from "../scripts/casting-preflight-export.mjs";
@@ -265,4 +265,16 @@ test("canonical migration preflight counts and hashes data without returning pri
   assert.equal(manifest.sha256, createHash("sha256").update(raw).digest("hex"));
   assert.equal(JSON.stringify(manifest).includes("synthetic-test-hash"), false);
   assert.equal(manifest.private_data_transfer_approved_by_this_check, false);
+});
+
+
+test("server store key uses domain separation and cannot be derived from a limited worker token", () => {
+  const env = { CASTING_STORE_KEY_MODE: "session-hmac-v1", CASTING_SESSION_SECRET: "synthetic-session-secret-over-32-characters" };
+  const first = configuredStoreToken(env);
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.notEqual(first, env.CASTING_SESSION_SECRET);
+  assert.equal(first, configuredStoreToken(env));
+  assert.notEqual(first, configuredStoreToken({ ...env, CASTING_SESSION_SECRET: "another-synthetic-session-secret-over-32-characters" }));
+  assert.equal(configuredStoreToken({ CASTING_STORE_KEY_MODE: "session-hmac-v1", CASTING_WORKER_TOKEN: env.CASTING_SESSION_SECRET }), undefined);
+  assert.equal(configuredStoreToken({ ...env, CASTING_STORE_TOKEN: "explicit-private-token" }), "explicit-private-token");
 });

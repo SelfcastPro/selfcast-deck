@@ -1,4 +1,4 @@
-import { createCloudflareStore } from "./cloudflare-store.mjs";
+import { createCloudflareStore, configuredStoreToken } from "./cloudflare-store.mjs";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -158,7 +158,7 @@ export async function getStore() {
   if (!singleton && (process.env.CASTING_STORE_URL || process.env.CASTING_STORE_TOKEN)) {
     singleton = Promise.resolve().then(() => createCloudflareStore({
       url: process.env.CASTING_STORE_URL,
-      token: process.env.CASTING_STORE_TOKEN,
+      token: configuredStoreToken(process.env),
     })).catch((e) => { singleton = null; throw e; });
   }
   if (!singleton)

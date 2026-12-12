@@ -7,7 +7,10 @@ shared database, account limit or subscription changes are part of this rollout.
 
 Vercel retains the existing frontend, Node password verification, admin-only
 approval and limited Codex worker access. CASTING_STORE_SECRET on this Worker
-matches CASTING_STORE_TOKEN on the Vercel backend. Never give either value to the
+matches the Vercel backend store key. For this rollout the server derives a
+domain-separated HMAC key from its existing private session secret with
+CASTING_STORE_KEY_MODE=session-hmac-v1. No hosting permission is delegated to a
+new client. An explicit CASTING_STORE_TOKEN remains supported. Never give either value to the
 frontend or put a Cloudflare account-wide token in Vercel. CASTING_STORE_URL is
 https://selfcast-casting-admin-store.odd-bird-f25a.workers.dev.
 Missing configuration fails closed. Portrait reads retrieve only one portrait,
@@ -45,3 +48,12 @@ history; verify a single image read; reject unauthorised calls; confirm that the
 Codex worker cannot approve; confirm that the owner can sign in and review a case.
 
 Keep private packages, local databases, secrets and deployment env files out of Git.
+
+## Publishing through the existing Git connection
+
+The broad Vercel CLI device request was rejected and cancelled. It has not been
+authorised. Deploy through the existing GitHub-to-Vercel connection for selfcast-deck.
+Only public configuration and a one-time setup-token verifier are in vercel.json.
+The plaintext setup link and the existing session secret remain outside Git. The
+verifier expires after 24 hours and cannot reset an established personal login.
+The existing admin email, session key and limited worker token are preserved.

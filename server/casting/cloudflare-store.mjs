@@ -1,5 +1,15 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 import { delta } from "../../cloudflare/d1-store.mjs";
+// Domain separation keeps the existing private session key out of the store.
+// A limited Codex worker token cannot derive this server-only key.
+export function configuredStoreToken(env) {
+  if (env.CASTING_STORE_TOKEN) return env.CASTING_STORE_TOKEN;
+  if (env.CASTING_STORE_KEY_MODE === "session-hmac-v1" &&
+      typeof env.CASTING_SESSION_SECRET === "string" && env.CASTING_SESSION_SECRET.length >= 32)
+    return createHmac("sha256", env.CASTING_SESSION_SECRET)
+      .update("selfcast-casting-admin/store/v1").digest("hex");
+  return undefined;
+}
 const HOST = "selfcast-casting-admin-store.odd-bird-f25a.workers.dev";
 export function createCloudflareStore({ url, token, fetcher = fetch } = {}) {
   let target;
