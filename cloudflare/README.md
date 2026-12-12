@@ -17,8 +17,9 @@ not the entire case queue. State changes and audit events commit atomically.
 
 The owner chose to restart rather than wait for a Neon support export. The private
 rebuild package is kept outside Git. Its reviewed SHA-256 is
-555b7cbc8a69fbb6b6d10fc755893f3017e44f8dd0c0a7daf2e2f5d35f18edbb.
-It contains 90 cases, eight candidate cards and ten protected images from a saved
+180d570bd8f8093fb65ba687f3c9179f993598b66814b4dfe7f615d5bff809a4.
+The deployment file was regenerated from the same saved version 54 into stable
+private local storage when the earlier file became offloaded. It contains 90 cases, eight candidate cards and ten protected images from a saved
 10 December copy. Eleven earlier tasks and nine earlier notes are historical only.
 Later decisions and the personal password are not recovered. The old Neon database
 must remain untouched for possible later reconciliation.
