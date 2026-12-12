@@ -482,7 +482,9 @@ function render() {
     timeZone: "Europe/Copenhagen",
   }).format(new Date());
   $("#hero-description").textContent = pending.length
-    ? `${pending.length} castings have new actions for your review. Handled cases stay neutral until the next update.`
+    ? state.recovery
+      ? `${pending.length} castings need review. Earlier records were recovered; check the current status before taking action.`
+      : `${pending.length} castings have new actions for your review. Handled cases stay neutral until the next update.`
     : "You are up to date. New actions from Codex will be highlighted here.";
   $("#sync-label").textContent = state.sync
     ? `Latest handoff ${dateLabel(state.sync.at)}. New items are refreshed regularly.`
@@ -558,7 +560,7 @@ function render() {
             ? "Approved · awaiting execution"
             : p.nextAction || "Open the production to review its status");
       const due = deadline(p);
-      return `<button class="production-card ${attention ? "has-new-action" : handled ? "is-handled" : ""}" data-open="${esc(p.id)}" aria-label="Open ${rawEsc(displayProductionName(p))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${attention ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${attention ? `<span class="review-badge is-new">New from Codex</span>` : handled ? `<span class="review-badge is-handled">Handled · waiting</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
+      return `<button class="production-card ${attention ? "has-new-action" : handled ? "is-handled" : ""}" data-open="${esc(p.id)}" aria-label="Open ${rawEsc(displayProductionName(p))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${attention ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${attention ? `<span class="review-badge is-new">${p.recovery && !open.length ? "Recovered · review" : "New from Codex"}</span>` : handled ? `<span class="review-badge is-handled">Handled · waiting</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
     })
     .join("");
   $("#empty").hidden = Boolean(list.length);
@@ -567,9 +569,10 @@ function render() {
     : view === "pending"
       ? "<strong>You are up to date.</strong>New review packets will appear in this queue."
       : "<strong>Nothing here yet.</strong>Try another filter or search. The history is preserved.";
-  $("#notice").hidden = state.environment !== "local";
-  $("#notice").textContent =
-    "Local workspace · Your decisions are saved locally. External sending and Selfcast changes are not connected.";
+  $("#notice").hidden = !state.recovery && state.environment !== "local";
+  $("#notice").textContent = state.recovery
+    ? `Workspace recovered from ${dateLabel(state.recovery.capturedAt)}. Later changes need checking. Earlier tasks and notes are in History; they have not been reactivated.`
+    : "Local workspace · Your decisions are saved locally. External sending and Selfcast changes are not connected.";
   $("#coverage").textContent =
     tr(
       state.sync?.coverage ||
@@ -737,6 +740,11 @@ function clientPreview(p) {
       "",
     )}</div><footer>SELFCAST · CASTING MADE EASY</footer></section><p class="dialog-sub">Private preview only. No public presentation link has been created. Availability and booking are confirmed separately.</p>`;
 }
+function recoveredHistory(payload) {
+  const notes = payload?.instructions || [];
+  const tasks = payload?.requests || [];
+  return `<details class="history-snapshot"><summary>View earlier tasks and notes</summary><p class="body-text">Saved copy: ${esc(dateLabel(payload?.capturedAt))}. These records are historical and do not authorise a new action.</p>${notes.map(n => `<h4>Internal note · ${esc(dateLabel(n.createdAt))}</h4><div class="body-text">${rawEsc(n.body || "")}</div>${n.reply ? `<p class="body-text">Codex: ${rawEsc(n.reply)}</p>` : ""}`).join("")}${tasks.map(r => `<h4>${rawEsc(r.title || r.id)}</h4><p class="body-text">Earlier status: ${rawEsc(r.status || "unknown")} · Revision ${rawEsc(r.revision || "")}</p>${r.decision?.note ? `<div class="body-text">${rawEsc(r.decision.note)}</div>` : ""}${r.payload?.subject ? `<p class="body-text">${rawEsc(r.payload.subject)}</p>` : ""}${r.payload?.body ? `<div class="body-text">${rawEsc(r.payload.body)}</div>` : ""}`).join("")}</details>`;
+}
 function renderDialog() {
   const p = findProduction();
   if (!p) return;
@@ -774,7 +782,7 @@ function renderDialog() {
     content = clientPreview(p);
   } else if (tab === "history") {
     content = historyEvents.length
-      ? `<div class="timeline">${historyEvents.map((e) => `<article class="timeline-event"><strong>${esc({ review_recorded: "Review activity recorded", talent_selection_saved: "Talent selection saved", approval_invalidated_by_selection: "Approval needs review after a talent selection change", production_imported: "Production imported", request_submitted: "Review packet submitted", request_revised: "New revision submitted", decision_approve: "Approval saved", decision_reject: "Rejected", decision_changes: "Changes requested", execution_sent: "Delivery documented", execution_completed: "Execution documented", archived_in_admin: "Archived in admin", restored_in_admin: "Restored from archive" }[e.kind] || e.kind)}</strong><time>${esc(dateLabel(e.at))} · ${esc(e.actor)}</time>${e.payload?.note ? `<div class="body-text">${esc(e.payload.note)}</div>` : ""}${e.kind === "production_imported" && e.payload?.snapshot ? `<details class="history-snapshot"><summary>View the brief at this point</summary><h4>${esc(e.payload.snapshot.title)}</h4><div class="body-text">${esc(e.payload.snapshot.brief || "")}</div><p class="body-text">Fee: ${esc(e.payload.snapshot.fee || "Not stated")}<br>Shoot: ${esc(e.payload.snapshot.timing?.shootRaw || "Not stated")}<br>Deadline: ${esc(e.payload.snapshot.timing?.applicationRaw || "Not stated")}</p></details>` : ""}<small>${e.payload?.revision ? "Revision " + esc(e.payload.revision) : ""} ${e.payload?.id ? esc(e.payload.id) : ""}</small></article>`).join("")}</div>${(p.priorApprovals || []).length ? `<section class="white-panel"><p class="panel-label">PREVIOUS AUTHORISATIONS FROM THE WORK REGISTER</p>${p.priorApprovals.map((a) => `<h3>${esc(a.description)}</h3><p class="body-text">${esc(a.scope)}<br>${rawEsc(a.humanMessage)}</p><small>${esc(dateLabel(a.at))} · ${esc(a.sourceFile)}</small>`).join("")}</section>` : ""}${historyEvents.length === 100 ? '<button class="button outline" data-more-history>Show earlier events</button>' : ""}`
+      ? `<div class="timeline">${historyEvents.map((e) => `<article class="timeline-event"><strong>${esc({ review_recorded: "Review activity recorded", talent_selection_saved: "Talent selection saved", approval_invalidated_by_selection: "Approval needs review after a talent selection change", production_imported: "Production imported", request_submitted: "Review packet submitted", request_revised: "New revision submitted", decision_approve: "Approval saved", decision_reject: "Rejected", decision_changes: "Changes requested", execution_sent: "Delivery documented", execution_completed: "Execution documented", archived_in_admin: "Archived in admin", restored_in_admin: "Restored from archive", recovery_snapshot: "Earlier tasks and notes recovered" }[e.kind] || e.kind)}</strong><time>${esc(dateLabel(e.at))} · ${esc(e.actor)}</time>${e.payload?.note ? `<div class="body-text">${esc(e.payload.note)}</div>` : ""}${e.kind === "recovery_snapshot" ? recoveredHistory(e.payload) : ""}${e.kind === "production_imported" && e.payload?.snapshot ? `<details class="history-snapshot"><summary>View the brief at this point</summary><h4>${esc(e.payload.snapshot.title)}</h4><div class="body-text">${esc(e.payload.snapshot.brief || "")}</div><p class="body-text">Fee: ${esc(e.payload.snapshot.fee || "Not stated")}<br>Shoot: ${esc(e.payload.snapshot.timing?.shootRaw || "Not stated")}<br>Deadline: ${esc(e.payload.snapshot.timing?.applicationRaw || "Not stated")}</p></details>` : ""}<small>${e.payload?.revision ? "Revision " + esc(e.payload.revision) : ""} ${e.payload?.id ? esc(e.payload.id) : ""}</small></article>`).join("")}</div>${(p.priorApprovals || []).length ? `<section class="white-panel"><p class="panel-label">PREVIOUS AUTHORISATIONS FROM THE WORK REGISTER</p>${p.priorApprovals.map((a) => `<h3>${esc(a.description)}</h3><p class="body-text">${esc(a.scope)}<br>${rawEsc(a.humanMessage)}</p><small>${esc(dateLabel(a.at))} · ${esc(a.sourceFile)}</small>`).join("")}</section>` : ""}${historyEvents.length === 100 ? '<button class="button outline" data-more-history>Show earlier events</button>' : ""}`
       : '<p class="body-text">Loading saved history…</p>';
   } else {
     content = r

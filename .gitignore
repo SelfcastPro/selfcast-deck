@@ -44,3 +44,9 @@ coverage/
 .data/
 
 .env.casting.local
+
+# Local tooling and private deployment configuration
+node_modules
+.vercel/
+.wrangler/
+.dev.vars*

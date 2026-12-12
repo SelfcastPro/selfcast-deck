@@ -142,6 +142,28 @@ describe("One-time personal owner setup", () => {
         .status,
     ).toBe(200);
   });
+  it("accepts the new one-time recovery verifier without reviving the earlier link", async () => {
+    enableSetup();
+    const recoveryToken = "synthetic-new-owner-only-recovery-token";
+    env.CASTING_RECOVERY_SETUP_TOKEN_HASH = createHash("sha256").update(recoveryToken).digest("hex");
+    env.CASTING_RECOVERY_SETUP_EXPIRES_AT = new Date(Date.now() + 3600000).toISOString();
+    env.CASTING_SETUP_EXPIRES_AT = new Date(Date.now() - 1000).toISOString();
+    expect((await post("initialize", packet())).status).toBe(401);
+    expect((await post("initialize", { ...packet(), setupToken: recoveryToken }, {
+      Authorization: "Bearer " + env.CASTING_WORKER_TOKEN,
+    })).status).toBe(403);
+    expect((await post("initialize", { ...packet(), setupToken: recoveryToken })).status).toBe(200);
+    expect((await post("initialize", { ...packet(), setupToken: recoveryToken, password: "replacement-password-123" })).status).toBe(409);
+  });
+  it("expires the recovery link without falling back to an old setup link", async () => {
+    enableSetup();
+    const recoveryToken = "synthetic-expired-owner-only-recovery-token";
+    env.CASTING_RECOVERY_SETUP_TOKEN_HASH = createHash("sha256").update(recoveryToken).digest("hex");
+    env.CASTING_RECOVERY_SETUP_EXPIRES_AT = new Date(Date.now() - 1000).toISOString();
+    expect((await post("initialize", packet())).status).toBe(401);
+    expect((await post("initialize", { ...packet(), setupToken: recoveryToken })).status).toBe(410);
+    expect((await store.read()).personalAdmin).toBeUndefined();
+  });
   it("cannot replace an existing environment-configured password", async () => {
     env.CASTING_SETUP_TOKEN_HASH = createHash("sha256")
       .update(setupToken)

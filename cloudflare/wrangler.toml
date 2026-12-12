@@ -1,0 +1,15 @@
+name = "selfcast-casting-admin-store"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+account_id = "5a6c6942121881ef001a0cd044b19a78"
+workers_dev = true
+preview_urls = false
+
+# No custom domains, routes, existing Workers, KV, R2 or shared bindings.
+[[d1_databases]]
+binding = "CASTING_DB"
+database_name = "selfcast-casting-admin"
+database_id = "8e6247ba-96eb-4ca7-b5d8-4ac5fa50675f"
+
+[observability]
+enabled = false

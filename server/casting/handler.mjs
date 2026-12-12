@@ -1,3 +1,4 @@
+import { deploymentEnv } from "./deployment.mjs";
 import { createHash } from "node:crypto";
 import { composeClientMail } from "./client-mail.mjs";
 import { getStore } from "./store.mjs";
@@ -30,7 +31,7 @@ import {
 
 export function createHandler({
   storeProvider = getStore,
-  env = process.env,
+  env = deploymentEnv(process.env),
 } = {}) {
   return async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store, private");
@@ -126,14 +127,14 @@ export function createHandler({
           body.setupToken.length > 256 ||
           !safeEqual(
             createHash("sha256").update(body.setupToken).digest("hex"),
-            env.CASTING_SETUP_TOKEN_HASH,
+            env.CASTING_RECOVERY_SETUP_TOKEN_HASH || env.CASTING_SETUP_TOKEN_HASH,
           )
         )
           return reply(401, {
             code: "invalid_setup",
             error: "The setup link is not valid.",
           });
-        if (!(Date.parse(env.CASTING_SETUP_EXPIRES_AT) > Date.now()))
+        if (!(Date.parse(env.CASTING_RECOVERY_SETUP_EXPIRES_AT || env.CASTING_SETUP_EXPIRES_AT) > Date.now()))
           return reply(410, {
             code: "setup_expired",
             error: "The setup link has expired. Request a new setup link.",
@@ -315,13 +316,12 @@ export function createHandler({
       if (action === "media") {
         if (req.method !== "GET") return reply(405, { error: "Use GET." });
         const id = url.searchParams.get("id");
-        const state = await store.read();
-        if (
-          !/^[a-f0-9]{64}$/.test(id || "") ||
-          !Object.hasOwn(state.media || {}, id)
-        )
+        if (!/^[a-f0-9]{64}$/.test(id || ""))
           return reply(404, { error: "Image not found." });
-        const media = state.media[id];
+        const media = store.getMedia
+          ? await store.getMedia(id)
+          : (await store.read()).media?.[id];
+        if (!media) return reply(404, { error: "Image not found." });
         res.setHeader("Content-Type", media.contentType);
         res.statusCode = 200;
         return res.end(Buffer.from(media.base64, "base64"));

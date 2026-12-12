@@ -6,7 +6,8 @@
     "test": "vitest run",
     "casting:setup": "node scripts/casting-admin-local-setup.mjs",
     "casting:dev": "node scripts/casting-admin-server.mjs",
-    "test:casting": "vitest run server/casting"
+    "test:casting": "vitest run server/casting",
+    "test:casting-storage": "node --test tests/*.node-test.mjs"
   },
   "dependencies": {
     "nodemailer": "^7.0.6",
