@@ -901,7 +901,7 @@ export function reviewActivity(state, productionId) {
   );
   return {
     activityHash: hash,
-    needsAttention: marker ? marker.activityHash !== hash : hasPending,
+    needsAttention: marker ? marker.activityHash !== hash : hasPending || Boolean(state.productions[productionId].recovery),
     handledAt: marker?.at || null,
   };
 }
@@ -949,6 +949,7 @@ export function view(state, storeKind) {
     productions,
     requests,
     sync: state.sync,
+    recovery: state.recovery || null,
     translations: state.translations || {},
     profileIntros: state.profileIntros || {},
     instructions: Object.values(state.instructions || {}),

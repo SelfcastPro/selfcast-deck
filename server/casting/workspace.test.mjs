@@ -734,3 +734,32 @@ describe("Unseen updates during email editing", () => {
     dom.window.close();
   });
 });
+
+
+describe("Recovered workspace", () => {
+  it("shows the saved notes as history without creating approval controls", async () => {
+    const dom = await workspace(false, s => {
+      s.requests = [];
+      s.environment = "hosted";
+      s.recovery = { capturedAt: "2026-12-10T19:29:10Z" };
+      s.productions[0].recovery = { capturedAt: s.recovery.capturedAt };
+      s.reviewActivity = { P1: { needsAttention: true } };
+      s.events = [{ kind: "recovery_snapshot", at: "2026-12-12T12:00:00Z", actor: "Selfcast local rebuild", payload: {
+        capturedAt: s.recovery.capturedAt,
+        instructions: [{ body: "Earlier internal instruction <script>unsafe()</script>", createdAt: s.recovery.capturedAt }],
+        requests: [{ id: "old1", title: "Earlier client draft", status: "approved", revision: 1, payload: { body: "Earlier exact copy" } }],
+      } }];
+    });
+    const d = dom.window.document;
+    expect(d.querySelector("#notice").hidden).toBe(false);
+    expect(d.querySelector(".review-badge").textContent).toContain("Recovered");
+    d.querySelector('[data-open="P1"]').click();
+    d.querySelector('[data-tab="history"]').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(d.querySelector(".history-snapshot").textContent).toContain("Earlier internal instruction");
+    expect(d.querySelector(".history-snapshot").textContent).toContain("Earlier exact copy");
+    expect(d.querySelector(".history-snapshot script")).toBeNull();
+    expect(d.querySelector("[data-decision]")).toBeNull();
+    dom.window.close();
+  });
+});

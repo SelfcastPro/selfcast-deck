@@ -315,13 +315,12 @@ export function createHandler({
       if (action === "media") {
         if (req.method !== "GET") return reply(405, { error: "Use GET." });
         const id = url.searchParams.get("id");
-        const state = await store.read();
-        if (
-          !/^[a-f0-9]{64}$/.test(id || "") ||
-          !Object.hasOwn(state.media || {}, id)
-        )
+        if (!/^[a-f0-9]{64}$/.test(id || ""))
           return reply(404, { error: "Image not found." });
-        const media = state.media[id];
+        const media = store.getMedia
+          ? await store.getMedia(id)
+          : (await store.read()).media?.[id];
+        if (!media) return reply(404, { error: "Image not found." });
         res.setHeader("Content-Type", media.contentType);
         res.statusCode = 200;
         return res.end(Buffer.from(media.base64, "base64"));

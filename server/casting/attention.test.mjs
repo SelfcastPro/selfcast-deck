@@ -213,3 +213,16 @@ describe("Prepared content review activity", () => {
     expect(reviewActivity(s, "P1").needsAttention).toBe(true);
   });
 });
+
+
+describe("Recovered workspace review", () => {
+  it("requires reviewing a recovered case without reactivating historical tasks", () => {
+    const s = fixture();
+    s.requests = {};
+    s.productions.P1.recovery = { capturedAt: "2026-12-10T19:29:10Z" };
+    expect(reviewActivity(s, "P1").needsAttention).toBe(true);
+    mark(s);
+    expect(reviewActivity(s, "P1").needsAttention).toBe(false);
+    expect(Object.keys(s.requests)).toHaveLength(0);
+  });
+});
