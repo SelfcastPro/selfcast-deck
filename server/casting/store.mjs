@@ -1,3 +1,4 @@
+import { deploymentEnv } from "./deployment.mjs";
 import { createCloudflareStore, configuredStoreToken } from "./cloudflare-store.mjs";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -155,16 +156,17 @@ export async function createStore({ connectionString, filename } = {}) {
   };
 }
 export async function getStore() {
-  if (!singleton && (process.env.CASTING_STORE_URL || process.env.CASTING_STORE_TOKEN)) {
+  const env = deploymentEnv(process.env);
+  if (!singleton && (env.CASTING_STORE_URL || env.CASTING_STORE_TOKEN)) {
     singleton = Promise.resolve().then(() => createCloudflareStore({
-      url: process.env.CASTING_STORE_URL,
-      token: configuredStoreToken(process.env),
+      url: env.CASTING_STORE_URL,
+      token: configuredStoreToken(env),
     })).catch((e) => { singleton = null; throw e; });
   }
   if (!singleton)
     singleton = createStore({
-      connectionString: process.env.CASTING_DATABASE_URL,
-      filename: process.env.CASTING_SQLITE_PATH,
+      connectionString: env.CASTING_DATABASE_URL,
+      filename: env.CASTING_SQLITE_PATH,
     }).catch((e) => {
       singleton = null;
       throw e;

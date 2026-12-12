@@ -1,3 +1,4 @@
+import { deploymentEnv } from "./deployment.mjs";
 import { createHash } from "node:crypto";
 import { composeClientMail } from "./client-mail.mjs";
 import { getStore } from "./store.mjs";
@@ -30,7 +31,7 @@ import {
 
 export function createHandler({
   storeProvider = getStore,
-  env = process.env,
+  env = deploymentEnv(process.env),
 } = {}) {
   return async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store, private");

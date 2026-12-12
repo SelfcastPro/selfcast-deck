@@ -53,7 +53,10 @@ Keep private packages, local databases, secrets and deployment env files out of 
 
 The broad Vercel CLI device request was rejected and cancelled. It has not been
 authorised. Deploy through the existing GitHub-to-Vercel connection for selfcast-deck.
-Only public configuration and a one-time setup-token verifier are in vercel.json.
+Public configuration and a one-time setup-token verifier are gated in
+server/casting/deployment.mjs by the exact selfcast-deck project ID and production
+environment. Other apps sharing this repository, and preview builds, receive no
+Casting Admin overrides. vercel.json remains unchanged.
 The plaintext setup link and the existing session secret remain outside Git. The
 verifier expires after 24 hours and cannot reset an established personal login.
 The existing admin email, session key and limited worker token are preserved.

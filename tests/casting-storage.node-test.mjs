@@ -1,3 +1,4 @@
+import { deploymentEnv } from "../server/casting/deployment.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -277,4 +278,27 @@ test("server store key uses domain separation and cannot be derived from a limit
   assert.notEqual(first, configuredStoreToken({ ...env, CASTING_SESSION_SECRET: "another-synthetic-session-secret-over-32-characters" }));
   assert.equal(configuredStoreToken({ CASTING_STORE_KEY_MODE: "session-hmac-v1", CASTING_WORKER_TOKEN: env.CASTING_SESSION_SECRET }), undefined);
   assert.equal(configuredStoreToken({ ...env, CASTING_STORE_TOKEN: "explicit-private-token" }), "explicit-private-token");
+});
+
+
+test("deployment configuration applies only to SelfcastPro production and leaves the input untouched", () => {
+  const env = { VERCEL_PROJECT_ID: "prj_vCVlrPIBdno1GSt1k7EBvRYFsxDw", VERCEL_ENV: "production", CASTING_ADMIN_EMAIL: "synthetic@example.invalid" };
+  const resolved = deploymentEnv(env);
+  assert.equal(resolved.CASTING_STORE_URL, workerUrl);
+  assert.equal(resolved.CASTING_STORE_KEY_MODE, "session-hmac-v1");
+  assert.match(resolved.CASTING_RECOVERY_SETUP_TOKEN_HASH, /^[a-f0-9]{64}$/);
+  assert.equal(resolved.CASTING_ALLOW_EXECUTION, "false");
+  assert.equal(env.CASTING_STORE_URL, undefined);
+  assert.equal(resolved.CASTING_ADMIN_EMAIL, env.CASTING_ADMIN_EMAIL);
+});
+test("other Vercel projects and preview builds receive no Casting Admin overrides", () => {
+  for (const env of [
+    { VERCEL_PROJECT_ID: "another-project", VERCEL_ENV: "production" },
+    { VERCEL_PROJECT_ID: "prj_vCVlrPIBdno1GSt1k7EBvRYFsxDw", VERCEL_ENV: "preview" },
+    {},
+  ]) {
+    assert.equal(deploymentEnv(env), env);
+    assert.equal(deploymentEnv(env).CASTING_STORE_URL, undefined);
+    assert.equal(deploymentEnv(env).CASTING_RECOVERY_SETUP_TOKEN_HASH, undefined);
+  }
 });
