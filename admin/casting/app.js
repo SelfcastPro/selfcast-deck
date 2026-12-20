@@ -52,7 +52,8 @@ document
   .forEach((x) => (x.innerHTML = icon(x.dataset.icon)));
 const titles = {
   overview: ["YOUR WORKSPACE", "Your next good decision"],
-  pending: ["YOUR APPROVAL QUEUE", "New actions for your review"],
+  pending: ["YOUR APPROVAL QUEUE", "Needs action now"],
+  checks: ["BEFORE SUBMISSION", "Check recipient or booking"],
   handled: ["YOUR RECORDED ACTIONS", "Handled · waiting for an update"],
   live: ["LATEST VERIFICATION", "Live productions"],
   draft: ["IN PREPARATION", "Drafts & research"],
@@ -116,36 +117,22 @@ function reviewStatusPanel(p) {
   const activity = state.reviewActivity?.[p.id],
     fresh = needsAttention(p);
   if (!activity?.handledAt && !fresh) return "";
-  return `<section class="review-status ${fresh ? "needs-attention" : "is-handled"}" aria-label="Review activity"><div><strong>${fresh ? "New or updated · your review is needed" : "Your action is recorded"}</strong><small>${fresh ? "New content from Codex is highlighted until you take action." : `Waiting for the next update${activity?.handledAt ? " · " + dateLabel(activity.handledAt) : ""}`}</small></div>${fresh ? `<button class="button outline" data-mark-reviewed ${edit ? 'disabled title="Save your email edits first"' : ""}>Mark as reviewed</button>` : ""}</section>`;
+  return `<section class="review-status ${fresh ? "needs-attention" : "is-handled"}" aria-label="Review activity"><div><strong>${fresh ? "New activity" : "Your action is recorded"}</strong><small>${fresh ? "New activity may be informational. Marking it reviewed does not approve or send anything." : `Waiting for the next update${activity?.handledAt ? " · " + dateLabel(activity.handledAt) : ""}`}</small></div>${fresh ? `<button class="button outline" data-mark-reviewed ${edit ? 'disabled title="Save your email edits first"' : ""}>Mark as reviewed</button>` : ""}</section>`;
 }
 
 // A real client reply awaiting a matching review takes priority over an earlier sent-email report.
-const clientReplyRequest = (p) => {
+function matchesClientReply(p,r) {
   const reply = p.clientCorrespondenceEvidence?.reply;
-  if (!reply?.id || !reply.received_at) return null;
-  return (
-    pendingFor(p).find(
-      (r) =>
-        [
-          "followup_email",
-          "customer_email",
-          "customer_selection",
-          "internal_note",
-        ].includes(r.type) &&
-        (r.payload?.clientReplyReceivedAt === reply.received_at ||
-          r.payload?.correspondenceEvidence?.reply?.id === reply.id),
-    ) || null
-  );
-};
-const clientReplyAction = (p) => {
-  const request = clientReplyRequest(p);
-  return request
-    ? request.type === "internal_note"
-      ? "Urgent · client replied — review message"
-      : "Urgent · client replied — response needs approval"
-    : null;
-};
-
+  return Boolean(reply?.id && reply.received_at &&
+    ["followup_email","customer_email","customer_selection","internal_note"].includes(r.type) &&
+    (r.payload?.clientReplyReceivedAt === reply.received_at ||
+     r.payload?.correspondenceEvidence?.reply?.id === reply.id));
+}
+function clientReplyAction(request) {
+  return request.type === "internal_note"
+    ? "Urgent · client replied — review message"
+    : "Urgent · client replied — response needs approval";
+}
 const findProduction = () => state.productions.find((x) => x.id === selectedId);
 const findRequest = () =>
   state.requests.find((x) => x.id === selectedRequestId);
@@ -243,31 +230,345 @@ const dateLabel = (date, time) => {
         : "")
   );
 };
-const deadline = (p) => {
-  const r = pendingFor(p).sort((a, b) =>
-    (a.dueAt || "9999").localeCompare(b.dueAt || "9999"),
-  )[0];
-  return r?.dueAt
-    ? {
-        label: dateLabel(r.dueAt),
-        value: r.dueAt,
-        kind: r.payload.dueLabel || "Review packet",
-      }
-    : p.timing?.platformApplicationAt
-      ? {
-          label: dateLabel(p.timing.platformApplicationAt),
-          value: p.timing.platformApplicationAt,
-          kind: "Role deadline in the screening packet",
-        }
-      : {
-          label: dateLabel(
-            p.timing?.applicationDate,
-            p.timing?.applicationTime,
-          ),
-          value: p.timing?.applicationDate,
-          kind: p.timing?.deadlineKind || "Application deadline",
-        };
+// The server's activity marker records what the owner saw. It is not a decision.
+// Build a read-only projection of one current action and its own date per card.
+const localClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Copenhagen",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+const localStamp = (d) => {
+  const values = Object.fromEntries(
+    localClock.formatToParts(d).map(({ type, value }) => [type, value]),
+  );
+  return (
+    values.year +
+    "-" +
+    values.month +
+    "-" +
+    values.day +
+    "T" +
+    values.hour +
+    ":" +
+    values.minute +
+    ":" +
+    values.second
+  );
 };
+function queueDate(value, kind, now, time) {
+  if (typeof value !== "string") return null;
+  let key, label;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const d = new Date(value + "T12:00:00Z");
+    if (isNaN(+d) || d.toISOString().slice(0, 10) !== value) return null;
+    const clock = /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null;
+    // Date-only cutoffs are still open on that calendar day. Never display an invented time.
+    key = value + "T" + (clock ? clock + ":59" : "23:59:59");
+    label = dateLabel(value, clock);
+  } else {
+    if (
+      !/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/i.test(value) ||
+      !Number.isFinite(Date.parse(value))
+    )
+      return null;
+    key = localStamp(new Date(value));
+    label = dateLabel(value);
+  }
+  return {
+    kind,
+    label: kind + " · " + label,
+    key,
+    past: key < now,
+    today: key.slice(0, 10) === now.slice(0, 10),
+  };
+}
+const noDate = {
+  key: "9999",
+  label: "No confirmed deadline",
+  kind: "No confirmed deadline",
+};
+const earliest = (dates) =>
+  dates.filter(Boolean).sort((a, b) => a.key.localeCompare(b.key))[0];
+
+// Only parse complete, fixed calendar dates, never estimates, flexible windows or ranges.
+function fixedDay(raw) {
+  const text = String(raw || "")
+    .trim()
+    .replace(/^Shoot:\s*/i, "");
+  if (/^\d{4}-\d\d-\d\d$/.test(text)) return text;
+  const m = text.match(
+    /^(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,\s*)?(\d{1,2})\.?\s+([a-z]+)\s+(\d{4})(?:, \d\d?:\d\d[–-]\d\d?:\d\d\.?)?$/i,
+  );
+  if (!m) return null;
+  const months =
+    "january|januar february|februar march|marts april may|maj june|juni july|juli august september october|oktober november december".split(
+      " ",
+    );
+  const month =
+    months.findIndex((x) => x.split("|").includes(m[2].toLowerCase())) + 1;
+  return month
+    ? m[3] + "-" + String(month).padStart(2, "0") + "-" + m[1].padStart(2, "0")
+    : null;
+}
+function actionDates(p, now) {
+  const t = p.timing || {};
+  const decision = queueDate(
+    t.customerDecisionAt ||
+      t.customerDecisionDate ||
+      fixedDay(t.customerDecisionRaw),
+    "Client decision",
+    now,
+    t.customerDecisionTime,
+  );
+  const application = /portal|expiry|estimated|unverified|unconfirmed/i.test(
+    t.deadlineKind,
+  )
+    ? null
+    : queueDate(
+        t.applicationDate || fixedDay(t.applicationDeadline),
+        "Apply by",
+        now,
+        t.applicationTime,
+      );
+  const platform = queueDate(t.platformApplicationAt, "Selfcast cutoff", now);
+  const shoots =
+    t.flexible ||
+    t.shootFlexible ||
+    t.shootWindow ||
+    /ugc|flexible|tentative|estimated|window/i.test(t.shootRaw)
+      ? []
+      : [
+          t.shootDate ||
+            t.shootAt ||
+            (t.shootStart && (!t.shootEnd || t.shootEnd === t.shootStart)
+              ? t.shootStart
+              : fixedDay(t.shootRaw)),
+          ...(Array.isArray(t.shootEvidence)
+            ? t.shootEvidence.map(fixedDay)
+            : []),
+        ]
+          .map((x) => queueDate(x, "Shoot", now))
+          .filter(Boolean);
+  return {
+    decision,
+    application,
+    platform,
+    shoot: earliest(shoots.filter((x) => !x.past)),
+    finished: shoots.length > 0 && shoots.every((x) => x.past),
+  };
+}
+function compareActions(a, b) {
+  return (
+    a.rank - b.rank ||
+    a.date.key.localeCompare(b.date.key) ||
+    String(b.request?.updatedAt || "").localeCompare(
+      String(a.request?.updatedAt || ""),
+    )
+  );
+}
+const stopNotice =
+  /\b(?:do not (?:send|contact)|on hold|owner stop|do not proceed|send blocked)\b|^hold\b/i;
+const waitingNotice =
+  /\b(?:already sent|awaiting (?:a |client )?(?:response|reply)|information only|no action required|delivery receipt)\b/i;
+function nextAction(p, now = localStamp(new Date())) {
+  const progress = state.progress?.[p.id] || {};
+  const requests = requestsFor(p);
+  const mail = requests.filter((r) =>
+    ["customer_email", "followup_email"].includes(r.type),
+  );
+  const sent = mail.filter((r) => ["sent", "completed"].includes(r.status));
+  const uncertain = mail.some((r) =>
+    ["delivery_unknown", "running"].includes(r.status),
+  );
+  const delivered =
+    progress.clientContact === "reported_sent" || sent.length > 0;
+  const lastSent = [
+    progress.reportedAt,
+    ...sent.map((r) => r.execution?.completedAt || r.updatedAt),
+  ]
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  const holdPacket = requests.some(
+    (r) =>
+      r.status === "pending" &&
+      (stopNotice.test(r.title) || r.payload?.ownerHold),
+  );
+  const stopped =
+    p.doNotContact ||
+    p.ownerHold ||
+    progress.ownerHold ||
+    stopNotice.test(p.nextAction) ||
+    stopNotice.test(p.publicationStatus);
+  const waiting = (label) => ({
+    rank: 4,
+    group: "handled",
+    label,
+    date: noDate,
+  });
+  if (p.stage === "archived" || p.historicalSource)
+    return waiting("View history");
+  if (stopped) return waiting("On hold · review history");
+  if (uncertain) return waiting("Check delivery status · do not resend");
+  if (!needsAttention(p))
+    return waiting(
+      delivered
+        ? "Awaiting client selection · booking unconfirmed"
+        : state.reviewActivity?.[p.id]?.handledAt
+          ? "Action recorded · waiting for the next update"
+          : "No pending decision",
+    );
+  const dates = actionDates(p, now);
+  const choices = [];
+  let reason = "Update only · no decision needed";
+  for (const r of requests) {
+    if (r.status !== "pending") continue;
+    const x = r.payload || {};
+    const reply = matchesClientReply(p, r);
+    const reviewedAt = state.reviewActivity?.[p.id]?.handledAt;
+    if (
+      reviewedAt &&
+      Date.parse(r.updatedAt || r.createdAt) <= Date.parse(reviewedAt)
+    ) {
+      reason = "Previously reviewed · no new decision";
+      continue;
+    }
+    const followup =
+      r.type === "followup_email" &&
+      (!delivered ||
+        (lastSent && Date.parse(r.createdAt) > Date.parse(lastSent)) ||
+        x.followupAuthorised === true);
+    if (
+      (delivered || holdPacket || waitingNotice.test(p.nextAction)) &&
+      !reply &&
+      !followup
+    ) {
+      reason = holdPacket ? "On hold · review history" : "Awaiting a reply";
+      continue;
+    }
+    if (
+      stopNotice.test(r.title) ||
+      x.ownerHold ||
+      x.onHold ||
+      waitingNotice.test(r.title)
+    ) {
+      reason = "On hold or awaiting reply";
+      continue;
+    }
+    const dueKind = /meeting/i.test(x.dueLabel)
+      ? "Meeting"
+      : /decision/i.test(x.dueLabel)
+        ? "Client decision"
+        : /application/i.test(x.dueLabel)
+          ? "Apply by"
+          : "Review by";
+    const due = /portal|expiry|estimate|tentative/i.test(x.dueLabel)
+      ? null
+      : queueDate(r.dueAt, dueKind, now);
+    const expired = queueDate(r.expiresAt, "Expires", now)?.past;
+    const submission = [
+      "customer_email",
+      "customer_selection",
+      "followup_email",
+      "close_role",
+    ].includes(r.type);
+    const independent = reply || followup || r.type === "close_role";
+    const apply =
+      !submission && !reply && earliest([dates.application, dates.platform]);
+    const upcomingCutoff = earliest(
+      [dates.application, dates.platform].filter((d) => d && !d.past),
+    );
+    const decision = !independent && dates.decision;
+    if (
+      expired ||
+      due?.past ||
+      decision?.past ||
+      apply?.past ||
+      (!independent && dates.finished)
+    ) {
+      reason = "Past deadline · check history";
+      continue;
+    }
+    const zero = [
+      p.applicantCount,
+      p.screening?.applicantCount,
+      x.applicantCount,
+    ].includes(0);
+    if (
+      !reply &&
+      zero &&
+      ["customer_email", "customer_selection"].includes(r.type)
+    ) {
+      reason = "No applicants · no selection to send";
+      continue;
+    }
+    const blockers = [
+      ...(r.blockers || []),
+      ...(Array.isArray(x.readinessBlockers) ? x.readinessBlockers : []),
+    ].filter(Boolean);
+    if (
+      blockers.some(
+        (b) => stopNotice.test(b) || /expired|do not contact/i.test(b),
+      )
+    ) {
+      reason = "On hold or expired · review history";
+      continue;
+    }
+    const check =
+      /recipient|submission route|booking (?:need|status)|still (?:casting|needed)|verify (?:the )?route/i;
+    const isCheck = blockers.length
+      ? blockers.every((b) => check.test(b))
+      : x.requiresRouteCheck ||
+        x.requiresBookingCheck ||
+        (["research_review", "internal_note"].includes(r.type) &&
+          check.test(r.title));
+    if (
+      !isCheck &&
+      (r.blockers?.length ||
+        (!["research_review", "internal_note"].includes(r.type) &&
+          (x.doNotSend || blockers.length)))
+    ) {
+      reason = "Blocked · review requirements";
+      continue;
+    }
+    if (r.type === "internal_note" && !reply && !isCheck && !x.requiresDecision)
+      continue;
+    const date =
+      earliest([
+        due,
+        reply && !dates.decision?.past && dates.decision,
+        decision,
+        apply,
+        !independent && dates.shoot,
+        !independent && upcomingCutoff,
+      ]) || noDate;
+    const label = isCheck
+      ? x.requiresBookingCheck || /booking/i.test(r.title + blockers.join(" "))
+        ? "Check booking need and submission route"
+        : "Verify recipient and submission route"
+      : reply
+        ? clientReplyAction(r)
+        : (typeNames[r.type] || "Review") + " · " + tr(r.title);
+    choices.push({
+      request: r,
+      label: reply && isCheck ? "Client reply · " + label : label,
+      date,
+      group: isCheck ? "checks" : "pending",
+      rank: reply ? 0 : isCheck ? 2 : 1,
+    });
+  }
+  return (
+    choices.sort(compareActions)[0] ||
+    waiting(
+      delivered ? "Awaiting client selection · booking unconfirmed" : reason,
+    )
+  );
+}
 const tone = (p) =>
   Math.abs([...p.id].reduce((a, c) => a + c.charCodeAt(0), 0)) % 6;
 function artwork(p) {
@@ -467,7 +768,11 @@ function matchingEntry(p, query) {
   );
 }
 function render() {
-  const pending = state.productions.filter(needsAttention);
+  const now = localStamp(new Date());
+  const actions = new Map(state.productions.map(p => [p.id, nextAction(p, now)]));
+  const pending = state.productions.filter(p => actions.get(p.id).group === "pending");
+  const checks = [...actions.values()].filter(a => a.group === "checks").length;
+  $("#check-count").textContent = checks;
   $("#app").classList.toggle("no-new-approval", !pending.length);
   $("#nav-count").textContent = pending.length;
   $("#stat-pending").textContent = pending.length;
@@ -482,10 +787,8 @@ function render() {
     timeZone: "Europe/Copenhagen",
   }).format(new Date());
   $("#hero-description").textContent = pending.length
-    ? state.recovery
-      ? `${pending.length} castings need review. Earlier records were recovered; check the current status before taking action.`
-      : `${pending.length} castings have new actions for your review. Handled cases stay neutral until the next update.`
-    : "You are up to date. New actions from Codex will be highlighted here.";
+    ? "Open a casting to review the next decision. Recipient and booking checks are listed separately."
+    : "No approvals due. Check the recipient and booking list for outstanding questions.";
   $("#sync-label").textContent = state.sync
     ? `Latest handoff ${dateLabel(state.sync.at)}. New items are refreshed regularly.`
     : "No Codex handoff yet.";
@@ -506,10 +809,8 @@ function render() {
       if (entry) matches.set(p.id, entry);
       return Boolean(entry);
     }
-    return view === "pending"
-      ? needsAttention(p)
-      : view === "handled"
-        ? Boolean(state.reviewActivity?.[p.id]?.handledAt) && !needsAttention(p)
+    return ["pending", "checks", "handled"].includes(view)
+      ? actions.get(p.id).group === view && p.stage !== "archived" && !p.historicalSource
         : view === "live"
           ? p.stage === "live"
           : view === "draft"
@@ -525,16 +826,8 @@ function render() {
     sort === "title"
       ? tr(a.title).localeCompare(tr(b.title), "en-GB")
       : sort === "deadline"
-        ? (deadline(a).value || "9999").localeCompare(
-            deadline(b).value || "9999",
-          )
-        : Number(needsAttention(b)) - Number(needsAttention(a)) ||
-          Number(Boolean(clientReplyRequest(b))) -
-            Number(Boolean(clientReplyRequest(a))) ||
-          Number(pendingFor(b).length > 0) - Number(pendingFor(a).length > 0) ||
-          (deadline(a).value || "9999").localeCompare(
-            deadline(b).value || "9999",
-          ) ||
+        ? actions.get(a.id).date.key.localeCompare(actions.get(b.id).date.key)
+        : compareActions(actions.get(a.id), actions.get(b.id)) ||
           tr(a.title).localeCompare(tr(b.title), "en-GB"),
   );
   $("#result-count").textContent =
@@ -544,23 +837,10 @@ function render() {
   $("#production-grid").innerHTML = list
     .slice(0, limit)
     .map((p) => {
-      const open = pendingFor(p),
-        attention = needsAttention(p),
-        handled =
-          Boolean(state.reviewActivity?.[p.id]?.handledAt) && !attention,
-        latest = requestsFor(p).find((r) => r.status === "approved"),
-        action =
-          (handled ? "Action recorded · waiting for the next update" : null) ||
-          clientReplyAction(p) ||
-          (state.progress?.[p.id]?.clientContact === "reported_sent"
-            ? "Awaiting client selection · booking unconfirmed"
-            : null) ||
-          open[0]?.title ||
-          (latest
-            ? "Approved · awaiting execution"
-            : p.nextAction || "Open the production to review its status");
-      const due = deadline(p);
-      return `<button class="production-card ${attention ? "has-new-action" : handled ? "is-handled" : ""}" data-open="${esc(p.id)}" aria-label="Open ${rawEsc(displayProductionName(p))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${attention ? "has-request" : ""}">${icon(open.length ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.value && due.value.slice(0, 10) <= new Date().toISOString().slice(0, 10) ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${attention ? `<span class="review-badge is-new">${p.recovery && !open.length ? "Recovered · review" : "New from Codex"}</span>` : handled ? `<span class="review-badge is-handled">Handled · waiting</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
+      const item = actions.get(p.id), action = item.label, due = item.date,
+        attention = item.group === "pending",
+        handled = Boolean(state.reviewActivity?.[p.id]?.handledAt) && item.group === "handled";
+      return `<button class="production-card ${attention ? "has-new-action" : handled ? "is-handled" : ""}" data-open="${esc(p.id)}" aria-label="${rawEsc([displayProductionName(p),action,due.label].join(" · "))}">${cover(p)}<div class="card-body"><div class="card-type">${esc(short(p.kind || "Casting", 35))} · ${esc(p.id)}</div><h3>${rawEsc(displayProductionName(p))}</h3>${displayProducer(p) ? `<p class="card-producer">${rawEsc(displayProducer(p))}</p>` : ""}${query ? `<p class="search-match"><strong>${esc(matches.get(p.id).label)}:</strong> ${rawEsc(short(matches.get(p.id).text, 150))}</p>` : ""}<div class="next-action ${attention ? "has-request" : ""}">${icon(attention ? "check" : "arrow")}<span>${esc(short(action, 88))}</span></div></div><div class="card-footer"><span class="deadline ${due.today ? "urgent" : ""}" title="${esc(due.kind)}">${icon("clock")}${esc(due.label)}</span><span>${attention ? `<span class="review-badge is-new">${item.rank === 0 ? "Client reply" : "New from Codex"}</span>` : p.recovery && !item.request ? `<span class="review-badge is-handled">Recovered</span>` : handled ? `<span class="review-badge is-handled">Handled · waiting</span>` : ""}<span class="card-arrow">↗</span></span></div></button>`;
     })
     .join("");
   $("#empty").hidden = Boolean(list.length);
@@ -582,14 +862,13 @@ function render() {
 }
 function openProduction(id) {
   selectedId = id;
-  tab = clientReplyRequest(findProduction()) ? "decision" : "overview";
+  const item = nextAction(findProduction());
+  tab = item.request && (view === "pending" || view === "checks" || item.rank === 0 || item.request.type === "customer_selection")
+    ? item.request.type === "customer_selection" && findProduction().candidates?.length ? "talents" : "decision"
+    : "overview";
   edit = false;
   historyEvents = [];
-  selectedRequestId =
-    clientReplyRequest(findProduction())?.id ||
-    pendingFor(findProduction())[0]?.id ||
-    requestsFor(findProduction())[0]?.id ||
-    null;
+  selectedRequestId = item.request?.id || pendingFor(findProduction())[0]?.id || requestsFor(findProduction())[0]?.id || null;
   renderDialog();
   $("#production-dialog").showModal();
 }
@@ -606,7 +885,10 @@ function castingSelectionIds(p) {
   if (draft) return new Set(draft.ids);
   if (p.workspaceSelection) return new Set(p.workspaceSelection.talentIds);
   const packets = requestsFor(p);
+  const selected = packets.find(r => r.id === selectedRequestId);
   const suggested =
+    (selected?.type === "customer_selection" &&
+      (selected.payload.talentIds || selected.payload.selection) && selected) ||
     packets.find((r) => r.type === "customer_email") ||
     packets.find(
       (r) =>
@@ -748,13 +1030,14 @@ function recoveredHistory(payload) {
 function renderDialog() {
   const p = findProduction();
   if (!p) return;
+  const current = nextAction(p);
   const requests = requestsFor(p),
     r = findRequest(),
     candidates = p.candidates || [],
     contact = p.contact || {};
   let content = "";
   if (tab === "overview") {
-    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc(clientReplyAction(p) || (state.progress?.[p.id]?.clientContact === "reported_sent" ? "Awaiting client selection · booking unconfirmed" : null) || r?.title || p.nextAction || "Review the brief and resolve open questions.")}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
+    content = `<div class="detail-layout"><div><section class="white-panel"><p class="panel-label">PRODUCTION</p><h3>${esc(p.kind || "Casting brief")}</h3><div class="body-text">${esc(p.brief || p.requirements || "Review the documented sources and open questions.")}</div></section><section class="white-panel"><p class="panel-label">BRIEF & DATES</p><dl class="facts"><dt>Fee</dt><dd>${esc(p.fee || "Not stated")}</dd><dt>Location</dt><dd>${esc(p.location || "To be confirmed")}</dd><dt>Application deadline</dt><dd>${esc(p.timing?.applicationRaw || "Not verified")}</dd><dt>Platform application deadline</dt><dd>${esc(p.timing?.platformApplicationRaw || "Not separately documented")}</dd><dt>Client decision deadline</dt><dd>${esc(p.timing?.customerDecisionRaw || "No explicit deadline stated")}</dd><dt>Shoot</dt><dd>${esc(p.timing?.shootRaw || "Not stated")}</dd><dt>Portal expiry</dt><dd>${esc(p.timing?.portalExpiry || "Not stated")} · not a confirmed application deadline</dd></dl></section>${p.openIssues?.length ? `<section class="white-panel"><p class="panel-label">OPEN QUESTIONS</p><div class="body-text">${esc(p.openIssues.map(tr).join("\n\n"))}</div></section>` : ""}</div><aside class="white-panel sidebar-facts"><div class="side-fact"><small>STATUS</small><strong>${esc(stageNames[p.stage])}<br>${esc(p.liveEvidence?.verifiedAt ? dateLabel(p.liveEvidence.verifiedAt) : "No recent live verification")}</strong></div><div class="side-fact"><small>CONTACT</small><strong>${esc(contact.person || "Responsible contact to be confirmed")}<br>${esc(contact.email || "No public email")}</strong><p class="body-text">${esc(contact.typeLabel || "")}</p></div><div class="side-fact"><small>YOUR NEXT ACTION</small><strong>${esc(current.label)}</strong></div><div class="side-fact"><small>SOURCES</small>${(p.sources || []).map((s) => `<a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.label || "Open source")} ↗</a>`).join("")}${(p.roles || []).map((x) => `<a class="source-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title || "Role on Selfcast")} ↗</a>`).join("")}</div>${p.doNotContact ? '<div class="blocker">Existing partnership · Do not contact.</div>' : ""}</aside></div>`;
   } else if (tab === "talents") {
     content = candidates.length
       ? `${talentSelectionPanel(p)}<p class="body-text">Internal screening notes. Use Client preview to review the presentation intended for the client. A suggestion does not confirm an application, client selection or booking.</p><div class="candidate-grid">${candidates
@@ -797,7 +1080,7 @@ function renderDialog() {
     ? `<section class="approval-box"><p class="panel-label">YOUR DECISION · REVISION ${r.revision}</p><h3>${esc(r.title)}</h3>${r.status === "pending" ? `${r.blockers?.length ? `<div class="blocker"><ul>${r.blockers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}<p>${r.type === "research_review" || r.type === "internal_note" ? "Approval applies to the internal review shown." : "You are approving this specific action and the content of this revision."} ${state.executionConnected ? "Execution is recorded separately." : "Approval is saved in the queue. External execution is not connected."}</p><label class="note-label" for="decision-note">Your note</label><textarea id="decision-note" class="approval-note" placeholder="Write a note for Codex about this draft…" aria-describedby="note-help">${rawEsc(decisionDrafts.get(instructionKey()) || "")}</textarea><div class="note-actions"><button class="button dark" data-save-instruction data-instruction-source="decision">Send note to Codex ↗</button><button class="button outline" data-tab="codex">View notes</button></div><p id="note-help">Send your note to Codex now, or attach it to a decision below.</p><div class="decision-actions"><strong>Record a decision</strong><div class="approval-buttons"><button class="button primary" data-decision="approve" ${r.blockers?.length || edit ? "disabled" : ""}>Approve ${icon("check")}</button><button class="button outline" data-decision="changes">Request changes</button><button class="button subtle" data-decision="reject">Reject this packet</button></div></div>` : `<div class="saved-status">${esc(statusNames[r.status] || r.status)}${r.decision?.at ? `<br><small>${esc(dateLabel(r.decision.at))} · ${esc(r.decision.actor)}</small>` : ""}${r.decision?.note ? `<p>${esc(r.decision.note)}</p>` : ""}</div>`}</section>`
     : "";
   $("#dialog-content").innerHTML =
-    `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${rawEsc(displayProductionName(p))}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(deadline(p).label)}</span></div><button class="dialog-close" data-close aria-label="Close dialog">×</button></header><div class="dialog-navigation"><nav class="dialog-tabs" aria-label="Production details">${[
+    `<header class="dialog-head">${cover(p, true)}<div><span class="eyebrow">${esc(p.id)} · ${esc(short(p.countries, 35))}</span><h2 id="dialog-title">${rawEsc(displayProductionName(p))}</h2><span class="dialog-sub">${esc(stageNames[p.stage])} · ${esc(current.date.label)}</span></div><button class="dialog-close" data-close aria-label="Close dialog">×</button></header><div class="dialog-navigation"><nav class="dialog-tabs" aria-label="Production details">${[
       ["overview", "Overview"],
       ["presentation", "Client preview"],
       [
@@ -810,7 +1093,7 @@ function renderDialog() {
     ]
       .map(
         ([key, title]) =>
-          `<button data-tab="${key}" class="${key === tab ? "active" : ""} ${key === "decision" && needsAttention(p) ? "has-new-action" : ""}">${esc(title)}</button>`,
+          `<button data-tab="${key}" class="${key === tab ? "active" : ""} ${key === "decision" && current.group === "pending" ? "has-new-action" : ""}">${esc(title)}</button>`,
       )
       .join(
         "",

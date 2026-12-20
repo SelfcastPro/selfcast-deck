@@ -763,3 +763,255 @@ describe("Recovered workspace", () => {
     dom.window.close();
   });
 });
+
+describe("Next action first", () => {
+  function packet(productionId, type, fields = {}) {
+    return {
+      productionId,
+      id: "request-" + productionId,
+      title: "Review draft",
+      status: "pending",
+      revision: 1,
+      type,
+      payload: {},
+      blockers: [],
+      ...fields,
+    };
+  }
+  function show(dom, view = "pending") {
+    const d = dom.window.document;
+    d.querySelector('[data-view="' + view + '"]').click();
+    return [...d.querySelectorAll("#production-grid [data-open]")].map(
+      (el) => el.dataset.open,
+    );
+  }
+  it("uses the same pending action for date, label, picker and count", async () => {
+    const dom = await workspace(false, (s) => {
+      s.requests[0].dueAt = "2098-12-23";
+      s.requests.unshift(
+        packet("P1", "customer_email", {
+          id: "blocked",
+          title: "Past due",
+          dueAt: "2001-01-01",
+        }),
+        packet("P1", "customer_email", {
+          id: "wrong",
+          dueAt: "2098-12-19",
+          blockers: ["Unverified terms"],
+        }),
+        packet("P1", "followup_email", {
+          id: "right",
+          title: "Check final copy",
+          dueAt: "2098-12-21",
+        }),
+      );
+      s.productions.push({
+        id: "P2",
+        title: "Earlier",
+        stage: "live",
+        timing: { applicationDate: "2098-12-20" },
+      });
+      s.requests.push(packet("P2", "publish_role"));
+    });
+    const d = dom.window.document;
+    expect(show(dom)).toEqual(["P2", "P1"]);
+    const card = d.querySelector('[data-open="P1"]');
+    expect(card.textContent).toContain("Check final copy");
+    expect(card.querySelector(".deadline").textContent).toBe(
+      "Review by · 21 Dec",
+    );
+    card.click();
+    expect(d.querySelector("#action-picker").value).toBe("right");
+    expect(d.querySelector(".dialog-sub").textContent).toContain(
+      "Review by · 21 Dec",
+    );
+    expect(dom.calls).toEqual([]);
+    dom.window.close();
+  });
+  it("separates checks, dated actions, portal expiry and zero applicants", async () => {
+    const dom = await workspace(false, (s) => {
+      s.productions = [
+        { id: "meeting", timing: { customerDecisionDate: "2098-12-21" } },
+        { id: "shoot", timing: { shootRaw: "22. december 2098" } },
+        { id: "cutoff", timing: { applicationDate: "2098-12-22" } },
+        {
+          id: "none",
+          applicantCount: 0,
+          timing: { applicationDate: "2098-12-23" },
+        },
+        {
+          id: "portal",
+          timing: {
+            applicationDate: "2098-12-19",
+            deadlineKind: "portal_expiry_only",
+            portalExpiry: "2098-12-19",
+          },
+        },
+      ].map((p) => ({ ...p, title: p.id, stage: "live" }));
+      s.requests = [
+        packet("cutoff", "research_review", {
+          payload: { requiresRouteCheck: true },
+        }),
+        packet("shoot", "internal_note", {
+          payload: { requiresBookingCheck: true },
+        }),
+        packet("meeting", "customer_email", {
+          blockers: ["The specific recipients are missing."],
+        }),
+        packet("none", "customer_email"),
+        packet("portal", "publish_role"),
+      ];
+    });
+    const d = dom.window.document;
+    expect(show(dom)).toEqual(["portal"]);
+    expect(d.querySelector(".deadline").textContent).toBe(
+      "No confirmed deadline",
+    );
+    expect(d.querySelector("#nav-count").textContent).toBe("1");
+    expect(d.querySelector("#check-count").textContent).toBe("3");
+    expect(show(dom, "checks")).toEqual(["meeting", "cutoff", "shoot"]);
+    expect(d.querySelector('[data-open="shoot"] .deadline').textContent).toBe(
+      "Shoot · 22 Dec",
+    );
+    expect(d.querySelector('[data-open="cutoff"] .deadline').textContent).toBe(
+      "Apply by · 22 Dec",
+    );
+    expect(show(dom, "handled")).toEqual(["none"]);
+    dom.window.close();
+  });
+  it("keeps historical, stopped, expired, changed-only and delivered packets out of approvals", async () => {
+    const dom = await workspace(false, (s) => {
+      s.productions = [
+        { id: "past", timing: { applicationDate: "2002-12-11" } },
+        {
+          id: "finished",
+          timing: {
+            shootEvidence: [
+              "Shoot: Thursday, 17 December 2002, 10:30–14:00.",
+              "Shoot: Friday, 18 December 2002, 12:45–15:30.",
+            ],
+          },
+        },
+        { id: "stop" },
+        { id: "blocked" },
+        { id: "sent" },
+        { id: "held" },
+        { id: "fyi" },
+        { id: "old" },
+        { id: "expired" },
+      ].map((p) => ({ ...p, stage: "live", title: p.id }));
+      s.reviewActivity = {
+        old: { needsAttention: true, handledAt: "2026-12-05T12:00:00Z" },
+      };
+      s.requests = [
+        packet("past", "publish_role"),
+        packet("finished", "customer_email"),
+        packet("stop", "internal_note", { title: "DO NOT SEND" }),
+        packet("held", "customer_email", { title: "ON HOLD" }),
+        packet("blocked", "customer_email", {
+          blockers: ["Waiting for rights"],
+        }),
+        packet("sent", "customer_email", { status: "sent", id: "receipt" }),
+        packet("sent", "customer_email"),
+        packet("fyi", "internal_note"),
+        packet("old", "customer_email", { updatedAt: "2026-12-04T12:00:00Z" }),
+        packet("expired", "publish_role", { expiresAt: "2002-12-12" }),
+      ];
+    });
+    expect(show(dom)).toEqual([]);
+    expect(show(dom, "handled")).toHaveLength(9);
+    expect(dom.calls).toEqual([]);
+    dom.window.close();
+  });
+  it("allows a distinct follow-up after delivery, without reviving the original request", async () => {
+    const dom = await workspace(false, (s) => {
+      s.progress = {
+        P1: {
+          clientContact: "reported_sent",
+          reportedAt: "2026-12-05T10:00:00Z",
+        },
+      };
+      s.productions[0].timing = { applicationDate: "2001-12-05" };
+      s.requests.push(
+        packet("P1", "followup_email", { createdAt: "2026-12-06T10:00:00Z" }),
+      );
+    });
+    expect(show(dom)).toEqual(["P1"]);
+    const d = dom.window.document;
+    d.querySelector("[data-open]").click();
+    expect(d.querySelector("#action-picker").value).toBe("request-P1");
+    dom.window.close();
+  });
+  it("keeps a date-only cutoff throughout the Copenhagen day and respects explicit offsets", async () => {
+    const dom = await workspace();
+    const evaluate = (expr) => dom.window.eval(expr);
+    expect(
+      evaluate('queueDate("2026-12-21","Apply","2026-12-21T23:59:59").past'),
+    ).toBe(false);
+    expect(
+      evaluate('queueDate("2026-12-21","Apply","2026-12-22T00:00:00").past'),
+    ).toBe(true);
+    expect(
+      evaluate(
+        'queueDate("2026-12-20T23:30:00Z","Apply","2026-12-21T00:00:00").past',
+      ),
+    ).toBe(false);
+    expect(
+      evaluate(
+        'queueDate("2026-12-21","Apply","2026-12-21T21:00:00","17:00").past',
+      ),
+    ).toBe(true);
+    dom.window.close();
+  });
+});
+
+describe("Private queue routing", () => {
+  it("opens the matching selection and leaves the saved choices untouched", async () => {
+    const dom = await workspace(false, (s) => {
+      s.requests[0].type = "customer_selection";
+      s.productions[0].workspaceSelection = { talentIds: ["T2"], version: 3 };
+    });
+    const d = dom.window.document;
+    d.querySelector('[data-view="pending"]').click();
+    d.querySelector('[data-open="P1"]').click();
+    expect(d.querySelector('[data-tab="talents"].active')).toBeTruthy();
+    expect(d.querySelector(".candidate.is-selected").textContent).toContain(
+      "Reserve person",
+    );
+    expect(dom.calls).toEqual([]);
+    dom.window.close();
+  });
+  it("does not promote a sibling draft over an owner stop or uncertain delivery", async () => {
+    for (const extra of [
+      { title: "DO NOT SEND" },
+      { status: "delivery_unknown" },
+    ]) {
+      const dom = await workspace(false, (s) => {
+        s.requests.push({ ...s.requests[0], id: "stop", ...extra });
+      });
+      const d = dom.window.document;
+      expect(d.querySelector("#stat-pending").textContent).toBe("0");
+      expect(d.querySelector(".next-action").textContent).not.toContain(
+        "Awaiting client selection",
+      );
+      dom.window.close();
+    }
+  });
+});
+
+it("previews the current selection instead of an older email when no selection was saved", async () => {
+  const dom = await workspace(false, s => {
+    s.requests[0].status = "rejected";
+    s.requests.push({
+      id: "new-selection", productionId: "P1", title: "Check shortlist",
+      status: "pending", type: "customer_selection", revision: 1,
+      payload: { talentIds: ["T2"] }, blockers: [],
+    });
+  });
+  const d = dom.window.document;
+  d.querySelector('[data-view="pending"]').click();
+  d.querySelector('[data-open="P1"]').click();
+  expect(d.querySelector(".candidate.is-selected").textContent).toContain("Reserve person");
+  expect(dom.calls).toEqual([]);
+  dom.window.close();
+});
