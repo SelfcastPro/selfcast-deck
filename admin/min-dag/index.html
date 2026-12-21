@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#193f37">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Min dag">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="touch.png">
+<title>Min dag · SelfcastPro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+<div class="word"><img src="logo.svg" alt="Selfcast"><span>PRO</span></div>
+<nav aria-label="Oversigter" id="nav"></nav>
+<button id="tool" class="outline" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Værktøjer</button>
+</div></header>
+<main class="wrap">
+<div class="intro"><div><p id="date" class="eyebrow"></p><h1 id="greet">Min dag</h1></div>
+<div class="stamp"><span id="mode"></span><span id="asof"></span></div></div>
+<div id="warn" hidden></div>
+<section aria-label="Dagens opgaver" id="work"></section>
+<div class="bottom"><p id="result" role="status"></p><button id="undo" class="link" hidden>Fortryd</button></div>
+</main>
+<dialog id="dialog" aria-labelledby="dt"><div class="dhead"><h2 id="dt"></h2><button aria-label="Luk vindue" class="close" id="close">×</button></div><div id="body"></div></dialog>
+<template id="sun"><svg viewBox="0 0 330 210" aria-hidden="true" class="sun"><defs><linearGradient id="sunrise" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#f8dfa5"/><stop offset="1" stop-color="#f77c60"/></linearGradient></defs>
+<circle cx="210" cy="158" r="127" fill="none" stroke="#fff" opacity=".14"/>
+<circle cx="210" cy="158" r="153" fill="none" stroke="#fff" opacity=".11"/>
+<circle cx="210" cy="158" r="100" fill="none" stroke="#fff" opacity=".22"/>
+<path fill="url(#sunrise)" d="M136 158a74 74 0 0 1 148 0z"/>
+<g fill="none" stroke-linecap="round"><path stroke="#b3d2c2" opacity=".75" d="M60 158h266M101 165h191M168 180h93M132 190h114M188 202h75"/><path stroke="#ffac81" stroke-width="2" d="M150 165h126M174 172h85M195 180h48M211 190h19"/></g></svg></template>
+<script src="day-engine.js"></script>
+<script src="app.js"></script>
+</body></html>

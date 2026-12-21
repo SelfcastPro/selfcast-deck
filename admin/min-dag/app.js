@@ -1,0 +1,341 @@
+"use strict";
+(() => {
+const $ = id => document.getElementById(id);
+const mac=window.dayMac===true && !!window.webkit?.messageHandlers?.minDag;
+const local = location.protocol === "file:" || mac;
+const offline = local ? window.dayPreview : null;
+const dk = {timeZone:"Europe/Copenhagen"};
+const dateKey = d=>d.toLocaleDateString("sv-SE",dk);
+const noon = d=>new Date(d+"T12:00:00Z");
+const fmt = (d,opts)=>d.toLocaleDateString("da-DK",{...dk,...opts});
+const tiny = iso=>fmt(noon(iso),{day:"numeric",month:"short"});
+const labels={now:"Min dag",waiting:"Afventer",later:"Senere",done:"Klaret"};
+const tools=[
+ ["Selfcast Workspace","https://selfcast.com/selfcast-tools/workspace/"],
+ ["Casting Admin","https://selfcastpro.com/admin/casting/"],
+ ["Selfcast Events","https://selfcast.com/selfcast-tools/events/"],
+ ["Outlook","https://outlook.office.com/mail/"],["Teams","https://teams.microsoft.com/"],
+ ["Canva","https://www.canva.com/"],["Buffer · kladder","https://publish.buffer.com/schedule?tab=drafts"],
+ ["SendPulse","https://login.sendpulse.com/"]
+];
+const safe=" Brug kun læseadgang til arbejdsoplysninger. Skeln mellem fund og antagelser. Ingen afsendelse, ekstern kontakt, ændring, offentliggørelse, køb eller betalt API. Vis udkast her og afvent min konkrete godkendelse af modtager og tekst.";
+const morning="Godmorgen. Tjek seneste status i Outlook, fællesmailen, Teams og de tilgængelige Selfcast-arbejdstråde. Medtag kun tilgængelige arbejdsdata. Saml dubletter. Fjern allerede besvarede eller afsluttede sager. Kontrollér frister, sendte svar og hvem der har bolden. Vis med en kort begrundelse, hvad jeg skal gøre først, og højst to sager bagefter. Fortæl hvad du kan gøre for mig, hvad en anden kan eje og hvad der kan vente. Giv kilde og tidspunkt, og fortæl kort hvilke kilder der mangler. Lad resten vente.";
+const paths={out:"M7 17 17 7M7 7h10v10",next:"m9 6 6 6-6 6",check:"m5 12 4 4L19 6",ai:"M12 3 14.5 9.5 21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z",pause:"M9 5v14M15 5v14",clock:"M21 12A9 9 0 1 1 3 12a9 9 0 0 1 18 0M12 7v5l4 2"};
+function icon(key){
+ const s=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ s.setAttribute("viewBox","0 0 24 24");s.setAttribute("aria-hidden","true");
+ const p=document.createElementNS(s.namespaceURI,"path");p.setAttribute("d",paths[key]);s.append(p);return s;
+}
+function el(tag,cls="",value=""){const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=value;return n}
+function box(cls,...children){const d=el("div",cls);d.append(...children);return d}
+function btn(label,cls,fn,ic){const b=el("button",cls,label);b.type="button";b.onclick=fn;if(ic)b.prepend(icon(ic));return b}
+function link(title,url,cls=""){
+ const a=el("a",cls,title);a.href=url;a.rel="noreferrer noopener";
+ if(a.protocol!=="codex:")a.target="_blank";
+ a.append(icon("out"));return a;
+}
+const defaultLinks=[
+ [/events|foto/i,tools[2]],[/buffer|sociale medier/i,tools[6]],[/sendpulse|julehilsen|marketing/i,tools[7]],
+ [/teams|cup/i,tools[4]],[/outlook|support|callback|mail/i,tools[3]],[/casting/i,tools[1]]
+];
+const onlineBoard="https://selfcastpro.com/admin/min-dag/";
+const appEvent=data=>window.webkit.messageHandlers.minDag.postMessage(data);
+const savedKey="selfcastpro.min-dag.decisions.v1";
+let snapshot,day,tab="now",active=null,changes=Object.create(null),history=[],version=0,canSave=false,busy=false;
+let background=0;
+function getInfo(t){
+ const info=offline?.details&&Object.hasOwn(offline.details,t.id)?offline.details[t.id]:{};
+ const links=(info.links||[]).filter(pair=>!mac||!pair[1].startsWith("../"));
+ const fallback=defaultLinks.find(([re])=>re.test(t.area+" "+t.source))?.[1]||tools[0];
+ return {...info,links:links.length?links:[["Åbn "+fallback[0].split(" ·")[0],fallback[1]]]};
+}
+function showDialog(title,...nodes){
+ $("dt").textContent=title;$("body").replaceChildren(...nodes);if(!$("dialog").open)$("dialog").showModal();
+}
+$("close").onclick=()=>$("dialog").close();
+function closeDialog(){if($("dialog").open)$("dialog").close()}
+function clock(iso){const d=new Date(iso);return tiny(dateKey(d))+" kl. "+d.toLocaleTimeString("da-DK",{...dk,hour:"2-digit",minute:"2-digit"})}
+function health(){
+ const d=el("div","sources");
+ d.append(el("p","muted","Tidspunkter er dansk tid. Udsnit betyder, at kun relevante beskeder eller en tidligere gennemgang er med."));
+ for(const src of snapshot?.sources||[]){
+   const state={ok:"Tjekket",partial:"Udsnit",unavailable:"Ikke tilsluttet"}[src.status];
+   d.append(box("scope",el("strong","",src.name),el("span","",state+(src.asOf?" · "+clock(src.asOf):""))));
+ }
+ d.append(el("p","muted","En markering på siden ændrer kun din dagsplan. Der sendes ingen beskeder til andre."));
+ return d;
+}
+function sources(){showDialog("Seneste kontrol",health(),btn("Genindlæs siden","outline",reload))}
+function reload(){if(mac){appEvent({action:"reload"}).catch(()=>{$("result").textContent="Åbn Min dag igen."});return}location.reload()}
+$("tool").onclick=()=>{
+ const panel=el("div","tools");
+ if(snapshot){
+  panel.append(box("actions",btn("Kildestatus","outline",sources),btn("Opdatér visning","outline",reload)));
+  if(local)panel.append(link("Min dag på mobil og web",onlineBoard));
+ }
+ panel.append(el("h3","","Dine genveje"));
+ for(const [name,url] of tools)panel.append(link(name,url));
+ if(!local&&snapshot)panel.append(btn("Log ud af SelfcastPro","outline",logout));
+ showDialog("Værktøjer",panel);
+};
+async function copyField(input,msg){
+ try{await navigator.clipboard.writeText(input.value);msg.textContent="Kopieret. Indsæt i Codex eller ChatGPT, når du er klar."}
+ catch{input.focus();input.select();msg.textContent="Teksten er markeret. Vælg Kopiér."}
+}
+function taskContext(t){
+ return [t.area,t.title,t.next,t.reason,t.due?"Frist "+t.due:"",t.source,"Kontrol "+clock(snapshot.asOf)].filter(Boolean).join(" · ");
+}
+function ask(t){
+ const prefix=t?getInfo(t).help:null;
+ const note=t?taskContext(t):snapshot.items.filter(x=>inGroup("now").includes(x)).map(taskContext).join("\n");
+ const handoff=(prefix||(t?"Gennemgå denne sag og giv mig ét konkret næste skridt. "+note:morning))+safe;
+ const input=el("textarea");input.setAttribute("aria-label","Spørgsmål til Codex");input.maxLength=1200;
+ const native=mac&&!!t;
+ const phone=!local&&(matchMedia("(max-width: 790px), (pointer:coarse)").matches||!!t);
+ input.value=native?"Giv mig et kort forslag til, hvad jeg skal gøre nu.":handoff;
+ const msg=el("p","muted",native?"Bruger dit ChatGPT-login. Codex ser kun spørgsmålet og sagens resumé. Ingen mails bliver sendt.":phone?
+ "Kopiér spørgsmålet og indsæt det i Codex i ChatGPT-appen. Du vælger selv, hvornår det skal startes.":
+ "Du starter selv samtalen. Brug din ChatGPT-konto inden for dit abonnement.");
+ const copy=btn("Kopiér spørgsmål","outline",()=>copyField(input,msg));
+ const reply=el("p","reply");reply.setAttribute("role","status");
+ const actions=box("actions");
+ if(native){
+   const send=btn("Få svar her","action",async()=>{
+    if(!input.value.trim())return;
+    send.disabled=true;reply.textContent="Codex forbereder dit svar …";
+    try{const response=await appEvent({action:"ask",question:input.value.trim(),context:note.slice(0,2960)});
+      reply.textContent=String(response);
+    }catch{reply.textContent="Intet svar modtaget. Du kan fortsætte i Codex."}
+    finally{send.disabled=false}
+   },"ai");
+   actions.append(send,copy);
+   if(prefix)actions.append(link("Tjek kilder i Codex","codex://new?prompt="+encodeURIComponent(handoff),"link"));
+ }else if(phone){
+   copy.className="action";
+   actions.append(copy,link("Åbn ChatGPT","https://chatgpt.com/","outline"));
+ }else{
+   const generic=t?"Hjælp mig med en sag fra Min dag i SelfcastPro. Bed mig indsætte sagsresuméet, hvis du mangler det. "+safe:morning+safe;
+   const open=link("Åbn i Codex","codex://new?prompt="+encodeURIComponent(local&&prefix?handoff:generic),"action");
+   if(t&&!prefix)open.hidden=true;
+   input.oninput=()=>{open.hidden=input.value!==handoff||!!(t&&!prefix);msg.textContent=open.hidden?"Brug Kopiér spørgsmål og indsæt selv i Codex. Din egen tekst sættes ikke i et link.":"Åbn spørgsmålet i Codex og start selv samtalen."};
+   actions.append(open,copy);
+ }
+ const content=[el("p","",t?t.title:"Tjek de nyeste svar og frister"),input,actions,reply,msg];
+ if(!native&&t){
+  const draft=btn("Bed om et svarudkast","subtle",()=>{input.value=("Lav et kort, færdigt svarudkast til min gennemgang. Hold interne noter helt adskilt fra selve svaret. "+note+safe).slice(0,1200);input.dispatchEvent(new Event("input"));msg.textContent="Spørgsmålet er klar til at kopiere. Svaret skrives i din samtale.";});
+  content.splice(1,0,box("actions",draft));
+ }
+ showDialog(t?"Få hjælp til sagen":"Start en ny morgen",...content);
+}
+const groups=()=>window.DayEngine.plan(snapshot.items,changes,day);
+const inGroup=g=>groups()[g];
+function validChanges(input){
+ const clean=Object.create(null);
+ for(const t of snapshot.items){
+  if(!input||!Object.hasOwn(input,t.id))continue;
+  const c=input[t.id];
+  if(c&&Object.hasOwn(labels,c.status)&&c.revision===(t.revision||""))clean[t.id]=c;
+ }
+ return clean;
+}
+function warn(text){
+ $("warn").hidden=false;$("warn").replaceChildren(el("span","",text),btn("Genindlæs","link retry",reload));
+}
+function errorLine(m){$("result").textContent=m}
+function setChanges(payload){
+ if(!payload?.snapshot||!Array.isArray(payload.snapshot.items)||!Number.isSafeInteger(payload.version))throw Error("unavailable");
+ version=payload.version;snapshot=payload.snapshot;changes=validChanges(payload.decisions);
+}
+const req=async(url,obj)=>{
+ const options={cache:"no-store",credentials:"same-origin",redirect:"error",mode:"same-origin"};
+ if(obj){options.method="POST";options.headers={"Content-Type":"application/json"};options.body=JSON.stringify(obj)}
+ return fetch(url,options);
+};
+async function commit(t,choice,undo=false){
+ if(busy)return;
+ const before={id:t.id,tab,prior:changes[t.id]??null};
+ const after=Object.assign(Object.create(null),changes);
+ if(choice)after[t.id]=choice;else delete after[t.id];
+ function finish(){
+   if(undo){const h=history.pop();active=h.id;tab=h.tab}
+   else{history.push(before);active=null}
+   const group=choice?.status,suffix=choice?.reviewOn?" Tjek igen "+tiny(choice.reviewOn)+".":"";
+   const status=undo?"Ændringen er fortrudt.":"Flyttet til "+labels[group]+"."+suffix;
+   render(status+(!canSave?" Kun gemt i denne visning.":""));
+ }
+ if(local&&!mac){
+  changes=after;
+  try{localStorage.setItem(savedKey,JSON.stringify(changes));canSave=true}catch{canSave=false}
+  finish();return;
+ }
+ busy=true;$("work").setAttribute("aria-busy","true");errorLine("Gemmer …");
+ try{
+  if(mac){if(await appEvent({action:"save",decisions:after})!==true)throw Error();changes=after}
+  else{
+   const r=await req("/api/min-dag",{action:"decide",id:t.id,status:choice?.status||null,reviewOn:choice?.reviewOn||null,revision:t.revision,version});
+   if(r.status===401){lock();return}
+   if(r.status===409){warn("Sagen er opdateret siden sidst. Dit valg blev ikke gemt.");errorLine("Hent den nyeste version.");return}
+   if(!r.ok)throw Error();
+   setChanges(await r.json());
+  }
+  canSave=true;finish();
+ }catch{warn("Vi kunne ikke bekræfte dit valg. Tjek den nyeste status.");errorLine("Gemning ikke bekræftet.")}
+ finally{busy=false;$("work").removeAttribute("aria-busy")}
+}
+function move(t,group,reviewOn=null){
+ if(group==="now"&&inGroup("now").length>=3){const info="Der er tre sager i Min dag. Flyt først én af dem til Afventer, Senere eller Klaret.";errorLine(info);showDialog("Vælg først en sag fra",el("p","",info),btn("Gå til Min dag","action",()=>{closeDialog();tab="now";active=null;render()}));return}
+ const c={status:group,revision:t.revision||"",at:new Date().toISOString()};
+ if(reviewOn)c.reviewOn=reviewOn;
+ commit(t,c);
+}
+function when(t,status){
+ const label=el("label","","Tag sagen op igen"),input=el("input");
+ const next=noon(day);next.setUTCDate(next.getUTCDate()+1);
+ input.type="date";input.min=dateKey(next);input.value=input.min;label.append(input);
+ const confirm=()=>{if(!input.value||!input.reportValidity())return;closeDialog();move(t,status,input.value)};
+ const actions=box("actions",btn("Gem dato","action",confirm),btn("Uden dato","outline",()=>{closeDialog();move(t,status)}));
+ showDialog(labels[status],el("p","",t.title),box("picker",label,actions),el("p","muted","Sagen kan komme tilbage på den valgte dag eller ved nye oplysninger. Ingen beskeder bliver sendt."));
+}
+$("undo").onclick=()=>{const h=history.at(-1),t=snapshot?.items.find(i=>i.id===h?.id);if(t)commit(t,h.prior,true)};
+function render(message=""){
+ const tasks=inGroup(tab);
+ const t=tasks.find(x=>x.id===active)||tasks[0];active=t?.id;
+ $("nav").replaceChildren();
+ for(const [k,v] of Object.entries(labels)){
+  const b=btn(v,"",()=>{if(busy)return;tab=k;active=null;render()});
+  b.setAttribute("aria-pressed",String(tab===k));$("nav").append(b);
+ }
+ $("greet").textContent=tab==="now"?"Godmorgen, Maria":labels[tab];
+ const target=$("work");target.replaceChildren();$("undo").hidden=!history.length;
+ errorLine(message||(local&&!canSave?"Markeringer gælder kun i denne visning.":!local?"Valg gemmes i din private dagsplan. Intet sendes til andre.":mac?"Valg gemmes på din Mac. Intet sendes til andre.":"Dine markeringer gemmes kun i denne browser. Intet bliver sendt."));
+ if(!t){
+  const done=tab==="now"&&inGroup("done").length>0;
+  target.append(box("panel solo",el("h2","",done?"Dagens fokus er klaret":"Ingen sager her"),
+    el("p","",tab==="now"?"Resten bliver liggende, til du selv vælger at tage det frem.":"Du kan flytte en sag hertil fra de andre visninger."),
+    btn(tab==="now"?"Få en ny status":"Til Min dag","action",()=>{if(tab==="now")ask();else{tab="now";render()}})));
+  return;
+ }
+ const pane=el("div","panel");
+ pane.append(box("row",el("h2","",tab==="now"?"Din morgen":labels[tab]),el("span","count",tasks.length+" "+(tasks.length===1?"sag":"sager"))));
+ for(const [idx,item] of tasks.entries()){
+   const b=btn("","task",()=>{if(busy)return;active=item.id;render();if(innerWidth<791)$("work").scrollIntoView?.({block:"start"});});
+   b.setAttribute("aria-pressed",String(item===t));
+   const parts=[item.area.split("  ·")[0]],chosen=changes[item.id]??item;
+   if(chosen.reviewOn&&["waiting","later"].includes(tab))parts.push("Tjek "+tiny(chosen.reviewOn));
+   else if(item.due)parts.push(tiny(item.due));
+   if(getInfo(item).minutes)parts.push("ca. "+getInfo(item).minutes+" min.");
+   b.append(el("span","ord",String(idx+1)),box("",el("strong","",item.title),el("small","",parts.join("  ·  "))),icon("next"));
+   pane.append(b);
+ }
+ pane.append(box("coach",el("span","","Har der været nyt?"),btn("Ny status i Codex","link",()=>ask(),"ai")));
+ const focus=el("div","hero"),detail=getInfo(t);
+ focus.append($("sun").content.cloneNode(true));
+ const caption=tab==="now"?(t===tasks[0]?"Start her":"Valgt sag"):labels[tab];
+ const overdue=t.due&&t.due<dateKey(new Date());
+ focus.append(box("meta",el("p","eyebrow",caption),el("span","chip",t.due?(overdue?"Frist passeret · ":"Frist ")+tiny(t.due):t.area.split("  ·")[0])),
+ el("h2","",t.title),el("p","next",overdue?"Fristen er passeret. Kontrollér udfaldet, før du gør mere.":t.next));
+ const links=detail.links||[];
+ const controls=box("actions");
+ if(links.length)controls.append(link(...links[0],"action"));
+ controls.append(btn("Spørg Codex",links.length?"outline":"action",()=>ask(t),"ai"));
+ focus.append(controls);
+ const why=el("details");
+ why.append(el("summary","","Hvorfor denne sag?"),el("p","",t.reason),el("p","","Kilde · "+t.source));
+ const linksBox=box("actions");
+ links.slice(1).forEach(l=>linksBox.append(link(...l)));why.append(linksBox);focus.append(why);
+ const act=box("actions");
+ if(tab!=="done")act.append(btn("Klaret","outline",()=>move(t,"done"),"check"));
+ if(tab!=="now")act.append(btn("Til Min dag","link",()=>move(t,"now"),"next"));
+ if(tab!=="waiting")act.append(btn("Afventer","link",()=>when(t,"waiting"),"pause"));
+ if(tab!=="later")act.append(btn("Senere","link",()=>when(t,"later"),"clock"));
+ target.append(box("left",focus,act),pane);
+}
+function start(data){
+ snapshot=data;day=data.day||offline?.day||dateKey(new Date());
+ $("date").textContent=fmt(noon(day),{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+ const mode=btn(mac?"På din Mac":local?"Lokal dagsplan":"Privat oversigt","",sources);
+ mode.id="mode";mode.setAttribute("aria-label","Se hvilke kilder der er tjekket");$("mode").replaceWith(mode);
+ $("asof").textContent="Status fra "+clock(data.asOf);
+ $("warn").hidden=true;
+ const now=dateKey(new Date());
+ if(now>day||Date.now()-Date.parse(data.asOf)>86400000){
+   mode.classList.add("old");warn("Ældre dagsplan. Tjek den nyeste status, før du handler på en frist.");
+ }
+ if(local){
+   if(mac){changes=validChanges(window.dayDecisions);canSave=true}
+   else try{
+    const previous=localStorage.getItem(savedKey);
+    if(previous)changes=validChanges(JSON.parse(previous));
+    else{
+      const prior=JSON.parse(localStorage.getItem("sc-day-2026-12-21T21:48:00Z")||"{}");
+      for(const t of snapshot.items)if(t.revision==="v1"&&Object.hasOwn(labels,prior[t.id]))
+       changes[t.id]={status:prior[t.id],revision:t.revision,at:new Date().toISOString()};
+      localStorage.setItem(savedKey,JSON.stringify(changes));
+    }
+    canSave=true;
+   }catch{canSave=false}
+ }else canSave=true;
+ render();
+}
+function clearPrivate(){
+ closeDialog();$("body").replaceChildren();$("nav").replaceChildren();$("warn").hidden=true;$("warn").replaceChildren();
+ $("work").replaceChildren();$("undo").hidden=true;$("result").textContent="";$("greet").textContent="Min dag";$("date").textContent="SelfcastPro";
+ const stamp=el("span");stamp.id="mode";$("mode").replaceWith(stamp);$("asof").textContent="";
+ snapshot=null;active=null;tab="now";history=[];changes=Object.create(null);version=0;canSave=false;
+}
+function lock(){
+ clearPrivate();
+ const form=el("form","panel solo login");form.autocomplete="on";
+ const email=el("input"),password=el("input");
+ email.type="email";email.name="email";email.autocomplete="username";email.required=true;email.autocapitalize="off";
+ password.type="password";password.name="password";password.autocomplete="current-password";password.required=true;
+ const a=el("label","","E-mail"),b=el("label","","Adgangskode");a.append(email);b.append(password);
+ const submit=btn("Log ind","action");submit.type="submit";
+ const err=el("div","guard");err.hidden=true;err.setAttribute("role","alert");
+ form.method="post";form.action="/api/casting-admin?action=login";
+ form.append(el("h2","","Velkommen tilbage"),el("p","","Brug dit personlige login til Casting Admin."),box("fields",a,b,submit),err);
+ form.onsubmit=async e=>{
+   e.preventDefault();if(submit.disabled)return;
+   submit.disabled=true;err.hidden=true;
+   try{
+    const r=await req("/api/casting-admin?action=login",{email:email.value.trim(),password:password.value});
+    password.value="";
+    if(!r.ok){err.textContent=r.status===429?"For mange forsøg. Vent 15 minutter.":r.status===401?"Tjek e-mail og adgangskode.":"Login er midlertidigt utilgængeligt.";err.hidden=false;return}
+    await loadDay();
+   }catch{err.textContent="Kunne ikke oprette forbindelse. Prøv igen.";err.hidden=false}
+   finally{password.value="";submit.disabled=false}
+ };
+ $("work").append(form);
+}
+async function logout(){
+ clearPrivate();
+ try{const r=await req("/api/casting-admin?action=logout",{});if(!r.ok)throw Error();lock()}
+ catch{warn("Log ud blev ikke bekræftet. Tjek din forbindelse.");$("work").append(btn("Prøv at logge ud igen","outline",logout))}
+}
+async function loadDay(){
+ try{
+  if(local){start(offline.snap);return}
+  const r=await req("/api/min-dag");
+  if(r.status===401){lock();return}
+  if(r.status===404&&(await r.json()).code==="no_snapshot"){
+   clearPrivate();
+   $("work").append(box("panel solo",el("h2","","Din dagsplan er på vej"),el("p","","Du er logget ind. Dagens sager er endnu ikke klar."),btn("Hent status","action",reload),btn("Log ud","outline",logout)));return;
+  }
+  if(!r.ok)throw Error();
+  setChanges(await r.json());start(snapshot);
+ }catch{
+  clearPrivate();
+  $("work").replaceChildren(box("panel solo",el("h2","","Oversigten er ikke tilgængelig"),el("p","","Tjek forbindelsen og prøv igen."),btn("Prøv igen","action",reload)));
+ }
+}
+if(!local){
+ window.addEventListener("pagehide",clearPrivate);
+ window.addEventListener("pageshow",e=>{if(e.persisted)reload()});
+ document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){background=Date.now();return}
+  if(!busy&&background&&Date.now()-background>60000&&snapshot){clearPrivate();loadDay()}
+  background=0;
+ });
+}
+loadDay();
+})();
