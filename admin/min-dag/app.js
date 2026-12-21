@@ -147,7 +147,7 @@ function setChanges(payload){
  version=payload.version;snapshot=payload.snapshot;changes=validChanges(payload.decisions);
 }
 const req=async(url,obj)=>{
- const options={cache:"no-store",credentials:"same-origin",redirect:"error",mode:"same-origin"};
+ const options={cache:"no-store",credentials:"same-origin",redirect:"error",mode:"same-origin",referrerPolicy:"same-origin"};
  if(obj){options.method="POST";options.headers={"Content-Type":"application/json"};options.body=JSON.stringify(obj)}
  return fetch(url,options);
 };
