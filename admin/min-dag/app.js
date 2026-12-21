@@ -52,8 +52,15 @@ function getInfo(t){
 function showDialog(title,...nodes){
  $("dt").textContent=title;$("body").replaceChildren(...nodes);if(!$("dialog").open)$("dialog").showModal();
 }
-$("close").onclick=()=>$("dialog").close();
-function closeDialog(){if($("dialog").open)$("dialog").close()}
+$("close").onclick=closeDialog;
+function clearFreePreview(){
+ const field=$("free-preview");
+ if(!field||$("dialog").open)return;
+ field.value="";
+ $("body").replaceChildren();
+}
+$("dialog").addEventListener("close",clearFreePreview);
+function closeDialog(){if($("dialog").open)$("dialog").close();clearFreePreview()}
 function clock(iso){const d=new Date(iso);return tiny(dateKey(d))+" kl. "+d.toLocaleTimeString("da-DK",{...dk,hour:"2-digit",minute:"2-digit"})}
 function health(){
  const d=el("div","sources");
@@ -81,6 +88,58 @@ $("tool").onclick=()=>{
 async function copyField(input,msg){
  try{await navigator.clipboard.writeText(input.value);msg.textContent="Kopieret. Indsæt i Codex eller ChatGPT, når du er klar."}
  catch{input.focus();input.select();msg.textContent="Teksten er markeret. Vælg Kopiér."}
+}
+// This draft exists only in the signed-in page, outside the case list and its save path.
+const freeInstructions=" Undersøg spørgsmålet i de relevante arbejdskilder, du har adgang til, også uden for dagens sager. Brug kun læseadgang. Skeln mellem fakta og usikkerhed. Angiv dato, kilde og næste skridt. Ingen ekstern kontakt, ændringer, køb, betalt API eller udgivelse.";
+const freeLimit=1500-freeInstructions.length;
+function oneLine(text){
+ return text.replace(/[\s\p{Cc}\p{Cf}\p{Cs}]+/gu," ").trim();
+}
+function reviewFreeQuestion(text){
+ const prepared=text+freeInstructions;
+ const field=el("textarea");
+ field.id="free-preview";field.readOnly=true;field.autocomplete="off";field.spellcheck=false;
+ field.setAttribute("aria-label","Forberedt spørgsmål til Codex");field.value=prepared;
+ // A narrow Mac window still has a working Codex link.
+ const mobile=/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent)||
+   (navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform))||window.matchMedia?.("(pointer:coarse)").matches;
+ const msg=el("p","muted");msg.setAttribute("role","status");
+ const actions=box("actions free-actions");
+ if(!mobile)actions.append(link("Åbn i Codex","codex://new?prompt="+encodeURIComponent(prepared),"action"));
+ actions.append(btn("Kopiér spørgsmål",mobile?"action":"outline",()=>copyField(field,msg)),
+   link("Åbn ChatGPT","https://chatgpt.com/","outline"));
+ const help=mobile?"Kopiér teksten, åbn ChatGPT og indsæt den i Codex. Du starter selv samtalen.":
+   "Åbn i Codex lægger teksten klar i en ny samtale. Du starter den selv i Codex. Du kan også kopiere teksten og indsætte den i ChatGPT.";
+ showDialog("Undersøg i Codex",el("p","muted",help),field,actions,msg);
+}
+function mountFreeAsk(draft=""){
+ if($("free-ask"))return;
+ const input=el("input");input.id="free-question";input.type="text";input.autocomplete="off";
+ input.spellcheck=false;input.setAttribute("autocorrect","off");input.setAttribute("enterkeyhint","go");
+ input.placeholder="Hvad skal Codex undersøge?";input.value=draft;
+ const label=el("label","","Spørg frit");label.htmlFor=input.id;label.prepend(icon("ai"));
+ const hint=el("span","","Undlad adgangskoder.");hint.id="free-hint";
+ const error=el("p");error.id="free-error";error.setAttribute("role","alert");error.hidden=true;
+ input.setAttribute("aria-describedby","free-hint free-error");
+ const invalid=message=>{
+   input.setAttribute("aria-invalid","true");error.textContent=message;error.hidden=false;input.focus();
+ };
+ input.oninput=()=>{error.textContent="";error.hidden=true;input.removeAttribute("aria-invalid")};
+ function prepare(){
+   if(!input.isConnected||$("dialog").open)return;
+   const text=oneLine(input.value);
+   if(!text)return invalid("Skriv først, hvad du vil have undersøgt.");
+   if(text.length>freeLimit)return invalid("Forkort spørgsmålet til højst "+freeLimit+" tegn.");
+   if(/(?:adgangskode|kodeord|password|passphrase|api[ _-]?(?:key|nøgle)|secret|token)\s*(?:[:=]|\ber\b|\bis\b)\s*\S|(?:\bBearer\s+|\bsk-(?:proj-)?)[\w.-]{12,}/iu.test(text))
+     return invalid("Fjern adgangskoder og private nøgler, før du fortsætter.");
+   reviewFreeQuestion(text);
+ }
+ input.onkeydown=e=>{
+   if(e.key==="Enter"&&!e.isComposing&&!e.repeat){e.preventDefault();prepare()}
+ };
+ const button=btn("Forbered","action",prepare);button.append(icon("next"));button.setAttribute("aria-haspopup","dialog");
+ const section=box("free-ask",box("free-tag",label,hint),input,button,error);
+ section.id="free-ask";$("work").before(section);
 }
 function taskContext(t){
  return [t.area,t.title,t.next,t.reason,t.due?"Frist "+t.due:"",t.source,"Kontrol "+clock(snapshot.asOf)].filter(Boolean).join(" · ");
@@ -278,6 +337,8 @@ function start(data){
  render();
 }
 function clearPrivate(){
+ if($("free-question"))$("free-question").value="";
+ $("free-ask")?.remove();
  closeDialog();$("body").replaceChildren();$("nav").replaceChildren();$("warn").hidden=true;$("warn").replaceChildren();
  $("work").replaceChildren();$("undo").hidden=true;$("result").textContent="";$("greet").textContent="Min dag";$("date").textContent="SelfcastPro";
  const stamp=el("span");stamp.id="mode";$("mode").replaceWith(stamp);$("asof").textContent="";
@@ -312,17 +373,18 @@ async function logout(){
  try{const r=await req("/api/casting-admin?action=logout",{});if(!r.ok)throw Error();lock()}
  catch{warn("Log ud blev ikke bekræftet. Tjek din forbindelse.");$("work").append(btn("Prøv at logge ud igen","outline",logout))}
 }
-async function loadDay(){
+async function loadDay(draft=""){
  try{
   if(local){start(offline.snap);return}
   const r=await req("/api/min-dag");
   if(r.status===401){lock();return}
   if(r.status===404&&(await r.json()).code==="no_snapshot"){
    clearPrivate();
+   mountFreeAsk(draft);
    $("work").append(box("panel solo",el("h2","","Din dagsplan er på vej"),el("p","","Du er logget ind. Dagens sager er endnu ikke klar."),btn("Hent status","action",reload),btn("Log ud","outline",logout)));return;
   }
   if(!r.ok)throw Error();
-  setChanges(await r.json());start(snapshot);
+  setChanges(await r.json());start(snapshot);mountFreeAsk(draft);
  }catch{
   clearPrivate();
   $("work").replaceChildren(box("panel solo",el("h2","","Oversigten er ikke tilgængelig"),el("p","","Tjek forbindelsen og prøv igen."),btn("Prøv igen","action",reload)));
@@ -333,7 +395,9 @@ if(!local){
  window.addEventListener("pageshow",e=>{if(e.persisted)reload()});
  document.addEventListener("visibilitychange",()=>{
   if(document.hidden){background=Date.now();return}
-  if(!busy&&background&&Date.now()-background>60000&&snapshot){clearPrivate();loadDay()}
+  if(!busy&&background&&Date.now()-background>60000&&$("free-question")){
+    const draft=$("free-question").value;clearPrivate();loadDay(draft);
+  }
   background=0;
  });
 }

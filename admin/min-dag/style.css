@@ -98,3 +98,24 @@ button:disabled{opacity:.55;cursor:progress}textarea{font-size:16px}
 @media(max-width:790px){.intro{align-items:flex-start;flex-direction:column;gap:9px}.stamp{align-items:center;gap:5px 12px}.wrap{max-width:580px}#work{gap:11px}.left>.actions{justify-content:space-between}.panel .row{padding-bottom:12px}.coach{padding-top:9px}.task{min-height:62px}.actions{gap:8px}.task small{margin-top:4px}summary{display:flex;align-items:center;gap:5px}summary:before{content:"＋"}details[open] summary:before{content:"−"}summary::-webkit-details-marker{display:none}.hero details{padding-top:4px;margin-top:14px}.hero{padding-bottom:12px}.bar{padding-top:9px}#body .actions>a,#body .actions>button{flex:1 1 155px}dialog{padding:18px;max-height:89dvh}#work .panel.solo{padding:19px}}
 @media(max-width:500px){.intro{margin:18px 0 11px}.eyebrow{margin-bottom:5px;font-size:11px}.hero h2{margin:15px 0 11px}.hero .next{margin-bottom:18px}.hero .sun{right:1%}.left>.actions .link{padding:0 3px}.hero .actions .action,.hero .actions .outline{flex:1 1 auto;padding:11px 10px}.task{font-size:15px}.coach{flex-wrap:nowrap}.coach .link{font-size:14px}.bar .outline{min-height:44px}.bottom{gap:4px;padding-top:8px}.bottom p{font-size:13px}}
 @media(max-width:365px){.hero{padding:18px 16px 10px}.hero h2{font-size:26px}.bar nav button{font-size:13px}.left>.actions{gap:3px 9px}.left>.actions .link{font-size:13px}.coach{flex-wrap:wrap}.hero .actions button,.hero .actions a{flex-basis:100%}.stamp{gap:2px 6px}.dhead{gap:6px}.dhead h2{font-size:21px}}
+/* Independent Codex question above the case grid. */
+.free-ask{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"label input button" "error error error";align-items:center;column-gap:18px;padding:12px 14px 12px 20px;margin:0 0 20px;background:var(--white);border:1px solid var(--line);border-radius:18px}
+.free-tag{grid-area:label}
+.free-tag label{display:flex;align-items:center;gap:8px;font-size:16px;letter-spacing:-.02em;color:var(--green)}
+.free-tag span{display:block;color:var(--muted);font-size:12px}
+#free-question{grid-area:input;min-width:0;background:var(--grey);border-color:var(--line);border-radius:12px}
+#free-question::placeholder{color:var(--muted);opacity:1}
+#free-question:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+#free-question[aria-invalid=true]{outline-color:var(--red)}
+.free-ask button{grid-area:button;min-height:45px}
+#free-error{grid-area:error;margin-top:8px;color:#a52b32;font-size:14px}
+#free-preview{height:clamp(150px,27vh,270px);margin:4px 0 0}
+#body .free-actions{gap:8px}
+#body .free-actions>*{flex:1 1 auto;padding-inline:11px}
+@media(max-width:620px){
+ .free-ask{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label button" "input input" "error error";padding:11px 12px 12px;margin-bottom:12px;column-gap:7px;border-radius:16px}
+ .free-ask button{min-height:44px;padding-inline:12px}
+ #free-question{margin-top:9px}
+ #free-error{font-size:13px}
+ #body .free-actions>*{flex-basis:100%}
+}
