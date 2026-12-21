@@ -50,7 +50,10 @@ function getInfo(t){
  return {...info,links:links.length?links:[["Åbn "+fallback[0].split(" ·")[0],fallback[1]]]};
 }
 function showDialog(title,...nodes){
- $("dt").textContent=title;$("body").replaceChildren(...nodes);if(!$("dialog").open)$("dialog").showModal();
+ $("dt").textContent=title;$("body").replaceChildren(...nodes);
+ if(!$("dialog").open)$("dialog").showModal();
+ else $("close").focus({preventScroll:true});
+ $("dialog").scrollTop=0;
 }
 $("close").onclick=closeDialog;
 function clearFreePreview(){
@@ -256,6 +259,38 @@ function when(t,status){
  showDialog(labels[status],el("p","",t.title),box("picker",label,actions),el("p","muted","Sagen kan komme tilbage på den valgte dag eller ved nye oplysninger. Ingen beskeder bliver sendt."));
 }
 $("undo").onclick=()=>{const h=history.at(-1),t=snapshot?.items.find(i=>i.id===h?.id);if(t)commit(t,h.prior,true)};
+function actionButtons(t,dialog=false){
+ const buttons=box("actions"+(dialog?" task-status":""));
+ const select=group=>{
+  if(busy)return;
+  if(group==="later"||group==="waiting"){when(t,group);return}
+  if(dialog)closeDialog();
+  move(t,group);
+ };
+ const add=(group,cls,ic)=>buttons.append(btn(group==="now"?"Til Min dag":labels[group],cls,()=>select(group),ic));
+ if(tab!=="done")add("done","outline","check");
+ if(tab!=="now")add("now","link","next");
+ if(tab!=="waiting")add("waiting","link","pause");
+ if(tab!=="later")add("later","link","clock");
+ return buttons;
+}
+function nextStep(t){
+ return t.due&&t.due<dateKey(new Date())?"Fristen er passeret. Kontrollér udfaldet, før du gør mere.":t.next;
+}
+function openTask(t){
+ if(busy||!snapshot||t.id!==active)return;
+ const question=$("free-question");
+ if(question&&!question.value.trim())question.oninput();
+ const [main,...extra]=getInfo(t).links;
+ const tools=box("actions task-tools");
+ if(main)tools.append(link(...main,"action"));
+ tools.append(btn("Spørg Codex","outline",()=>ask(t),"ai"));
+ const why=el("details","task-info");
+ why.append(el("summary","","Hvorfor denne sag?"),el("p","",t.reason),el("p","muted","Kilde · "+t.source));
+ if(extra.length)why.append(box("actions",...extra.map(l=>link(...l))));
+ const date=t.due?" · Frist "+tiny(t.due):"";
+ showDialog(t.title,el("p","task-area",t.area+date),el("p","task-next",nextStep(t)),tools,actionButtons(t,true),why);
+}
 function render(message=""){
  const tasks=inGroup(tab);
  const t=tasks.find(x=>x.id===active)||tasks[0];active=t?.id;
@@ -277,7 +312,15 @@ function render(message=""){
  const pane=el("div","panel");
  pane.append(box("row",el("h2","",tab==="now"?"Din morgen":labels[tab]),el("span","count",tasks.length+" "+(tasks.length===1?"sag":"sager"))));
  for(const [idx,item] of tasks.entries()){
-   const b=btn("","task",()=>{if(busy)return;active=item.id;render();if(innerWidth<791)$("work").scrollIntoView?.({block:"start"});});
+   const b=btn("","task",()=>{
+     if(busy)return;
+     if(active!==item.id){
+       active=item.id;render();
+       $("work").querySelector('.task[aria-pressed="true"]')?.focus({preventScroll:true});
+     }
+     openTask(item);
+   });
+   b.setAttribute("aria-haspopup","dialog");
    b.setAttribute("aria-pressed",String(item===t));
    const parts=[item.area.split("  ·")[0]],chosen=changes[item.id]??item;
    if(chosen.reviewOn&&["waiting","later"].includes(tab))parts.push("Tjek "+tiny(chosen.reviewOn));
@@ -291,8 +334,11 @@ function render(message=""){
  focus.append($("sun").content.cloneNode(true));
  const caption=tab==="now"?(t===tasks[0]?"Start her":"Valgt sag"):labels[tab];
  const overdue=t.due&&t.due<dateKey(new Date());
+ const heading=el("h2"),open=btn(t.title,"open-task",()=>openTask(t));
+ open.setAttribute("aria-haspopup","dialog");
+ open.append(icon("next"));heading.append(open);
  focus.append(box("meta",el("p","eyebrow",caption),el("span","chip",t.due?(overdue?"Frist passeret · ":"Frist ")+tiny(t.due):t.area.split("  ·")[0])),
- el("h2","",t.title),el("p","next",overdue?"Fristen er passeret. Kontrollér udfaldet, før du gør mere.":t.next));
+ heading,el("p","next",nextStep(t)));
  const links=detail.links||[];
  const controls=box("actions");
  if(links.length)controls.append(link(...links[0],"action"));
@@ -302,12 +348,7 @@ function render(message=""){
  why.append(el("summary","","Hvorfor denne sag?"),el("p","",t.reason),el("p","","Kilde · "+t.source));
  const linksBox=box("actions");
  links.slice(1).forEach(l=>linksBox.append(link(...l)));why.append(linksBox);focus.append(why);
- const act=box("actions");
- if(tab!=="done")act.append(btn("Klaret","outline",()=>move(t,"done"),"check"));
- if(tab!=="now")act.append(btn("Til Min dag","link",()=>move(t,"now"),"next"));
- if(tab!=="waiting")act.append(btn("Afventer","link",()=>when(t,"waiting"),"pause"));
- if(tab!=="later")act.append(btn("Senere","link",()=>when(t,"later"),"clock"));
- target.append(box("left",focus,act),pane);
+ target.append(box("left",focus,actionButtons(t)),pane);
 }
 function start(data){
  snapshot=data;day=data.day||offline?.day||dateKey(new Date());

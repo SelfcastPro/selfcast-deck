@@ -119,3 +119,34 @@ button:disabled{opacity:.55;cursor:progress}textarea{font-size:16px}
  #free-error{font-size:13px}
  #body .free-actions>*{flex-basis:100%}
 }
+/* The active task must still open when selected again. */
+.hero .open-task{display:block;width:100%;text-align:left;font:inherit;color:inherit;letter-spacing:inherit;text-wrap:balance;min-height:44px}
+.hero .open-task svg{display:inline-block;margin-left:6px;vertical-align:middle;stroke-width:2.2}
+.hero .open-task:hover{text-decoration:underline;text-underline-offset:.14em;text-decoration-thickness:1px}
+dialog{max-height:90vh;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain}
+.dhead .close{flex:none}
+.task-area{font-size:13px;font-weight:600;color:var(--muted)}
+.task-next{font-size:16px;line-height:1.45}
+#body .task-tools{margin:18px 0}
+#body .task-status{border-top:1px solid var(--line);padding:14px 0 0;gap:8px 18px}
+.task-status .outline{background:var(--soft);border-color:transparent}
+.task-info{border-color:var(--line);color:var(--ink);margin-top:12px;padding-top:6px}
+.task-info summary{display:list-item;line-height:44px}
+@media(min-width:791px) and (max-height:890px){
+ .bar{min-height:60px}.intro{margin:16px 0 14px}.intro h1{font-size:clamp(32px,3.8vw,42px)}
+ .intro .eyebrow{margin-bottom:5px}.free-ask{margin-bottom:14px;padding-block:8px}
+ .hero{padding:21px 24px 12px}.hero h2{margin:14px 0 12px;font-size:clamp(26px,3.1vw,34px)}
+ .next{font-size:16px;line-height:1.42;margin-bottom:16px}.hero details{margin-top:14px;padding-top:4px}
+ .left>.actions{padding-top:8px}.task{padding:14px 0}.panel .row{padding-bottom:12px}.coach{padding-top:10px}
+}
+@media(max-width:500px){
+ dialog{padding:18px}.dhead{align-items:flex-start;margin-bottom:12px}.dhead h2{font-size:22px}
+ #body .task-tools,#body .task-status{justify-content:space-between;gap:6px}
+ #body .task-tools>a,#body .task-tools>button{flex:1 1 auto;padding-inline:9px}
+ #body .task-status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ #body .task-status>button{padding-inline:0;font-size:13px;gap:4px}
+ .task-info summary{display:flex}
+}
+@media(max-width:370px){
+ #body .task-status button svg{display:none}
+}
