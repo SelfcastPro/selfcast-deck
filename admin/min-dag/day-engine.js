@@ -46,6 +46,9 @@
   }
 
   function compare(a, b) {
+    // Explicit picks come first, followed by personal follow-ups, oldest first.
+    if (a.manual !== b.manual) return b.manual - a.manual;
+    if (a.review !== b.review) return a.review < b.review ? -1 : 1;
     if (a.priority !== b.priority) return a.priority - b.priority;
     if (a.due !== b.due) return a.due < b.due ? -1 : 1;
     return a.index - b.index;
@@ -67,7 +70,9 @@
       const choice = choiceFor(item, decisions);
       const current = choice || item;
       const status = field(current, "status");
-      const manual = !!choice && status === "now";
+      const review = choice && (status === "later" || status === "waiting") &&
+        ready(status, choice, day) ? date(field(choice, "reviewOn")) : null;
+      const manual = choice && status === "now" ? 2 : review ? 1 : 0;
       const scheduled = ready(base, item, day);
       // Completing one of today's three does not quietly assign a fourth task.
       // Explicit additions always rank ahead of these reserved places.
@@ -81,7 +86,7 @@
       }
       const p = field(item, "priority");
       candidates.push({
-        item, index, reserve, manual,
+        item, index, reserve, manual, review,
         natural: !manual || scheduled,
         priority: Number.isInteger(p) && p >= 1 && p <= 5 ? p : 3,
         due: date(field(item, "due")) ?? "9999-99-99"

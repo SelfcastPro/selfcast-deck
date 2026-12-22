@@ -9,7 +9,11 @@ const dateKey = d=>d.toLocaleDateString("sv-SE",dk);
 const noon = d=>new Date(d+"T12:00:00Z");
 const fmt = (d,opts)=>d.toLocaleDateString("da-DK",{...dk,...opts});
 const tiny = iso=>fmt(noon(iso),{day:"numeric",month:"short"});
-const labels={now:"Min dag",waiting:"Afventer",later:"Senere",done:"Klaret"};
+const labels={now:"Min dag",waiting:"Afventer",later:"Senere",done:"Afsluttede"};
+const today=()=>dateKey(new Date());
+const afterDays=(date,n)=>{const d=noon(date);d.setUTCDate(d.getUTCDate()+n);return dateKey(d)};
+const followUp=t=>(changes[t.id]??t).reviewOn||null;
+const readableDate=iso=>fmt(noon(iso),{day:"numeric",month:"long",year:"numeric"});
 const tools=[
  ["Selfcast Workspace","https://selfcast.com/selfcast-tools/workspace/"],
  ["Casting Admin","https://selfcastpro.com/admin/casting/"],
@@ -20,7 +24,7 @@ const tools=[
 ];
 const safe=" Brug kun læseadgang til arbejdsoplysninger. Skeln mellem fund og antagelser. Ingen afsendelse, ekstern kontakt, ændring, offentliggørelse, køb eller betalt API. Vis udkast her og afvent min konkrete godkendelse af modtager og tekst.";
 const morning="Godmorgen. Tjek seneste status i Outlook, fællesmailen, Teams og de tilgængelige Selfcast-arbejdstråde. Medtag kun tilgængelige arbejdsdata. Saml dubletter. Fjern allerede besvarede eller afsluttede sager. Kontrollér frister, sendte svar og hvem der har bolden. Vis med en kort begrundelse, hvad jeg skal gøre først, og højst to sager bagefter. Fortæl hvad du kan gøre for mig, hvad en anden kan eje og hvad der kan vente. Giv kilde og tidspunkt, og fortæl kort hvilke kilder der mangler. Lad resten vente.";
-const paths={out:"M7 17 17 7M7 7h10v10",next:"m9 6 6 6-6 6",check:"m5 12 4 4L19 6",ai:"M12 3 14.5 9.5 21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z",pause:"M9 5v14M15 5v14",clock:"M21 12A9 9 0 1 1 3 12a9 9 0 0 1 18 0M12 7v5l4 2"};
+const paths={out:"M7 17 17 7M7 7h10v10",next:"m9 6 6 6-6 6",check:"m5 12 4 4L19 6",ai:"M12 3 14.5 9.5 21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z",pause:"M9 5v14M15 5v14",clock:"M21 12A9 9 0 1 1 3 12a9 9 0 0 1 18 0M12 7v5l4 2",date:"M7 3v4m10-4v4M3 10h18M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Z"};
 function icon(key){
  const s=document.createElementNS("http://www.w3.org/2000/svg","svg");
  s.setAttribute("viewBox","0 0 24 24");s.setAttribute("aria-hidden","true");
@@ -42,7 +46,7 @@ const onlineBoard="https://selfcastpro.com/admin/min-dag/";
 const appEvent=data=>window.webkit.messageHandlers.minDag.postMessage(data);
 const savedKey="selfcastpro.min-dag.decisions.v1";
 let snapshot,day,tab="now",active=null,changes=Object.create(null),history=[],version=0,canSave=false,busy=false;
-let background=0;
+let background=0,displayDay="";
 function getInfo(t){
  const info=offline?.details&&Object.hasOwn(offline.details,t.id)?offline.details[t.id]:{};
  const links=(info.links||[]).filter(pair=>!mac||!pair[1].startsWith("../"));
@@ -145,7 +149,7 @@ function mountFreeAsk(draft=""){
  section.id="free-ask";$("work").before(section);
 }
 function taskContext(t){
- return [t.area,t.title,t.next,t.reason,t.due?"Frist "+t.due:"",t.source,"Kontrol "+clock(snapshot.asOf)].filter(Boolean).join(" · ");
+ return [t.area,t.title,t.next,t.reason,t.due?"Oprindelig frist "+t.due:"",followUp(t)?"Min opfølgning "+followUp(t):"",t.source,"Kontrol "+clock(snapshot.asOf)].filter(Boolean).join(" · ");
 }
 function ask(t){
  const prefix=t?getInfo(t).help:null;
@@ -189,7 +193,7 @@ function ask(t){
  }
  showDialog(t?"Få hjælp til sagen":"Start en ny morgen",...content);
 }
-const groups=()=>window.DayEngine.plan(snapshot.items,changes,day);
+const groups=()=>window.DayEngine.plan(snapshot.items,changes,today());
 const inGroup=g=>groups()[g];
 function validChanges(input){
  const clean=Object.create(null);
@@ -202,8 +206,17 @@ function validChanges(input){
 }
 function warn(text){
  $("warn").hidden=false;$("warn").replaceChildren(el("span","",text),btn("Genindlæs","link retry",reload));
+ if($("warn").getBoundingClientRect().top<0)$("warn").scrollIntoView({block:"start"});
 }
-function errorLine(m){$("result").textContent=m}
+function errorLine(m,receipt=false){
+ const line=$("result"),bar=line.parentElement;
+ line.textContent=m;
+ bar.classList.toggle("receipt",receipt);
+ if(receipt){
+   $("work").before(bar);
+   if(bar.getBoundingClientRect().top<0)bar.scrollIntoView({block:"start"});
+ }else $("work").after(bar);
+}
 function setChanges(payload){
  if(!payload?.snapshot||!Array.isArray(payload.snapshot.items)||!Number.isSafeInteger(payload.version))throw Error("unavailable");
  version=payload.version;snapshot=payload.snapshot;changes=validChanges(payload.decisions);
@@ -220,10 +233,12 @@ async function commit(t,choice,undo=false){
  if(choice)after[t.id]=choice;else delete after[t.id];
  function finish(){
    if(undo){const h=history.pop();active=h.id;tab=h.tab}
-   else{history.push(before);active=null}
-   const group=choice?.status,suffix=choice?.reviewOn?" Tjek igen "+tiny(choice.reviewOn)+".":"";
-   const status=undo?"Ændringen er fortrudt.":"Flyttet til "+labels[group]+"."+suffix;
-   render(status+(!canSave?" Kun gemt i denne visning.":""));
+   else{history.push(before);active=choice?.status===tab?t.id:null}
+   const group=choice?.status;
+   const action=undo?"Fortrudt":group==="done"?"Klaret":choice?.reviewOn?
+     "Følg op "+readableDate(choice.reviewOn)+" · "+labels[group]:"Flyttet til "+labels[group];
+   const saved=!canSave?" · Kun i denne visning":local&&!mac?" · Kun i denne browser":"";
+   render(action+" · "+t.title+saved);
  }
  if(local&&!mac){
   changes=after;
@@ -238,29 +253,52 @@ async function commit(t,choice,undo=false){
    if(r.status===401){lock();return}
    if(r.status===409){warn("Sagen er opdateret siden sidst. Dit valg blev ikke gemt.");errorLine("Hent den nyeste version.");return}
    if(!r.ok)throw Error();
-   setChanges(await r.json());
+   const payload=await r.json(),record=payload?.decisions?.[t.id];
+   if(!payload?.decisions||!(payload.version>version)||
+     !payload.snapshot?.items?.some(item=>item.id===t.id&&item.revision===t.revision)||
+     (choice ? record?.status!==choice.status||record.revision!==t.revision||
+        (record.reviewOn??null)!==(choice.reviewOn??null) : Object.hasOwn(payload.decisions,t.id)))throw Error();
+   setChanges(payload);
   }
   canSave=true;finish();
  }catch{warn("Vi kunne ikke bekræfte dit valg. Tjek den nyeste status.");errorLine("Gemning ikke bekræftet.")}
  finally{busy=false;$("work").removeAttribute("aria-busy")}
 }
 function move(t,group,reviewOn=null){
- if(group==="now"&&inGroup("now").length>=3){const info="Der er tre sager i Min dag. Flyt først én af dem til Afventer, Senere eller Klaret.";errorLine(info);showDialog("Vælg først en sag fra",el("p","",info),btn("Gå til Min dag","action",()=>{closeDialog();tab="now";active=null;render()}));return}
+ if(group==="now"&&inGroup("now").length>=3){const info="Der er tre sager i Min dag. Afslut eller flyt en af dem først.";errorLine(info);showDialog("Vælg først en sag fra",el("p","",info),btn("Gå til Min dag","action",()=>{closeDialog();tab="now";active=null;render()}));return}
  const c={status:group,revision:t.revision||"",at:new Date().toISOString()};
  if(reviewOn)c.reviewOn=reviewOn;
  commit(t,c);
 }
-function when(t,status){
- const label=el("label","","Tag sagen op igen"),input=el("input");
- const next=noon(day);next.setUTCDate(next.getUTCDate()+1);
- input.type="date";input.min=dateKey(next);input.value=input.min;label.append(input);
- const confirm=()=>{if(!input.value||!input.reportValidity())return;closeDialog();move(t,status,input.value)};
- const actions=box("actions",btn("Gem dato","action",confirm),btn("Uden dato","outline",()=>{closeDialog();move(t,status)}));
- showDialog(labels[status],el("p","",t.title),box("picker",label,actions),el("p","muted","Sagen kan komme tilbage på den valgte dag eller ved nye oplysninger. Ingen beskeder bliver sendt."));
+function when(t,status,deadline=false){
+ const label=el("label","","Dato for opfølgning"),input=el("input");
+ const current=followUp(t);
+ input.type="date";input.required=true;input.min=afterDays(today(),1);input.max="9999-12-31";
+ input.value=current&&current>=input.min?current:input.min;label.append(input);
+ const info=el("p","muted"),quick=box("quick-dates");
+ const refresh=()=>{
+   const valid=input.value&&input.value>today()&&input.validity.valid;
+   for(const b of quick.children)b.setAttribute("aria-pressed",String(b.dataset.day===input.value));
+   info.textContent=valid?"Opgaven ligger under "+labels[status]+" og kommer tilbage i Min dag den "+readableDate(input.value)+".":"Vælg en dato fra i morgen.";
+ };
+ for(const [text,n] of [["I morgen",1],["Om en uge",7]]){
+   const b=btn(text,"subtle",()=>{input.value=b.dataset.day;refresh()});
+   b.dataset.day=afterDays(today(),n);quick.append(b);
+ }
+ input.oninput=refresh;input.onchange=refresh;refresh();
+ const confirm=()=>{
+   input.min=afterDays(today(),1);refresh();
+   if(busy||!input.reportValidity()||!input.value)return;
+   closeDialog();move(t,status,input.value);
+ };
+ const cancel=deadline?btn("Annuller","outline",closeDialog):btn("Uden dato","outline",()=>{closeDialog();move(t,status)});
+ const actions=box("actions",btn("Gem dato","action",confirm),cancel);
+ const original=t.due?"Den oprindelige frist er "+readableDate(t.due)+" og ændres ikke.":"Datoen gælder kun i din egen plan.";
+ showDialog(deadline?"Ny deadline":labels[status],el("p","",t.title),box("picker",label,quick,info,actions),el("p","muted",original));
 }
 $("undo").onclick=()=>{const h=history.at(-1),t=snapshot?.items.find(i=>i.id===h?.id);if(t)commit(t,h.prior,true)};
 function actionButtons(t,dialog=false){
- const buttons=box("actions"+(dialog?" task-status":""));
+ const buttons=box("actions task-status");
  const select=group=>{
   if(busy)return;
   if(group==="later"||group==="waiting"){when(t,group);return}
@@ -268,14 +306,21 @@ function actionButtons(t,dialog=false){
   move(t,group);
  };
  const add=(group,cls,ic)=>buttons.append(btn(group==="now"?"Til Min dag":labels[group],cls,()=>select(group),ic));
- if(tab!=="done")add("done","outline","check");
+ if(tab!=="done")buttons.append(btn("Markér som klaret","action",()=>select("done"),"check"));
+ const deadline=btn("Ny deadline","outline",()=>{if(!busy)when(t,"later",true)},"date");
+ deadline.setAttribute("aria-haspopup","dialog");buttons.append(deadline);
  if(tab!=="now")add("now","link","next");
  if(tab!=="waiting")add("waiting","link","pause");
  if(tab!=="later")add("later","link","clock");
  return buttons;
 }
 function nextStep(t){
- return t.due&&t.due<dateKey(new Date())?"Fristen er passeret. Kontrollér udfaldet, før du gør mere.":t.next;
+ return t.due&&t.due<today()?"Den oprindelige frist er passeret. Tjek udfaldet, før du fortsætter.":t.next;
+}
+function dateLabel(t){
+ const on=followUp(t);
+ if(on)return "Opfølgning "+(on===today()?"i dag":tiny(on));
+ return t.due?(t.due<today()?"Frist passeret · ":"Frist ")+tiny(t.due):"";
 }
 function openTask(t){
  if(busy||!snapshot||t.id!==active)return;
@@ -288,20 +333,29 @@ function openTask(t){
  const why=el("details","task-info");
  why.append(el("summary","","Hvorfor denne sag?"),el("p","",t.reason),el("p","muted","Kilde · "+t.source));
  if(extra.length)why.append(box("actions",...extra.map(l=>link(...l))));
- const date=t.due?" · Frist "+tiny(t.due):"";
+ const date=[dateLabel(t),followUp(t)&&t.due?"Oprindelig frist "+tiny(t.due):""].filter(Boolean).map(s=>" · "+s).join("");
  showDialog(t.title,el("p","task-area",t.area+date),el("p","task-next",nextStep(t)),tools,actionButtons(t,true),why);
 }
 function render(message=""){
- const tasks=inGroup(tab);
+ displayDay=today();
+ const plan=groups(),tasks=plan[tab];
+ if(tab==="later"||tab==="waiting"){
+   tasks.sort((a,b)=>(followUp(a)||"9999-12-31").localeCompare(followUp(b)||"9999-12-31"));
+ }
+ const overflow=plan.later.filter(t=>changes[t.id]?.reviewOn&&changes[t.id].reviewOn<=displayDay);
  const t=tasks.find(x=>x.id===active)||tasks[0];active=t?.id;
  $("nav").replaceChildren();
  for(const [k,v] of Object.entries(labels)){
   const b=btn(v,"",()=>{if(busy)return;tab=k;active=null;render()});
+  if(k==="later"&&overflow.length){
+    b.append(el("span","due-count",String(overflow.length)));
+    b.setAttribute("aria-label",v+" · "+overflow.length+" til opfølgning");
+  }
   b.setAttribute("aria-pressed",String(tab===k));$("nav").append(b);
  }
  $("greet").textContent=tab==="now"?"Godmorgen, Maria":labels[tab];
  const target=$("work");target.replaceChildren();$("undo").hidden=!history.length;
- errorLine(message||(local&&!canSave?"Markeringer gælder kun i denne visning.":!local?"Valg gemmes i din private dagsplan. Intet sendes til andre.":mac?"Valg gemmes på din Mac. Intet sendes til andre.":"Dine markeringer gemmes kun i denne browser. Intet bliver sendt."));
+ errorLine(message||(local&&!canSave?"Markeringer gælder kun i denne visning.":!local?"Valg gemmes i din private dagsplan. Intet sendes til andre.":mac?"Valg gemmes på din Mac. Intet sendes til andre.":"Dine markeringer gemmes kun i denne browser. Intet bliver sendt."),!!message);
  if(!t){
   const done=tab==="now"&&inGroup("done").length>0;
   target.append(box("panel solo",el("h2","",done?"Dagens fokus er klaret":"Ingen sager her"),
@@ -322,8 +376,8 @@ function render(message=""){
    });
    b.setAttribute("aria-haspopup","dialog");
    b.setAttribute("aria-pressed",String(item===t));
-   const parts=[item.area.split("  ·")[0]],chosen=changes[item.id]??item;
-   if(chosen.reviewOn&&["waiting","later"].includes(tab))parts.push("Tjek "+tiny(chosen.reviewOn));
+   const parts=[item.area.split("  ·").at(-1).trim()];
+   if(followUp(item))parts.push(dateLabel(item));
    else if(item.due)parts.push(tiny(item.due));
    if(getInfo(item).minutes)parts.push("ca. "+getInfo(item).minutes+" min.");
    b.append(el("span","ord",String(idx+1)),box("",el("strong","",item.title),el("small","",parts.join("  ·  "))),icon("next"));
@@ -332,12 +386,11 @@ function render(message=""){
  pane.append(box("coach",el("span","","Har der været nyt?"),btn("Ny status i Codex","link",()=>ask(),"ai")));
  const focus=el("div","hero"),detail=getInfo(t);
  focus.append($("sun").content.cloneNode(true));
- const caption=tab==="now"?(t===tasks[0]?"Start her":"Valgt sag"):labels[tab];
- const overdue=t.due&&t.due<dateKey(new Date());
+ const caption=tab==="now"?(t===tasks[0]?(message?"Næste opgave":"Start her"):"Valgt sag"):labels[tab];
  const heading=el("h2"),open=btn(t.title,"open-task",()=>openTask(t));
  open.setAttribute("aria-haspopup","dialog");
  open.append(icon("next"));heading.append(open);
- focus.append(box("meta",el("p","eyebrow",caption),el("span","chip",t.due?(overdue?"Frist passeret · ":"Frist ")+tiny(t.due):t.area.split("  ·")[0])),
+ focus.append(box("meta",el("p","eyebrow",caption),el("span","chip",dateLabel(t)||t.area.split("  ·")[0])),
  heading,el("p","next",nextStep(t)));
  const links=detail.links||[];
  const controls=box("actions");
@@ -346,6 +399,7 @@ function render(message=""){
  focus.append(controls);
  const why=el("details");
  why.append(el("summary","","Hvorfor denne sag?"),el("p","",t.reason),el("p","","Kilde · "+t.source));
+ if(followUp(t)&&t.due)why.append(el("p","","Oprindelig frist · "+readableDate(t.due)));
  const linksBox=box("actions");
  links.slice(1).forEach(l=>linksBox.append(link(...l)));why.append(linksBox);focus.append(why);
  target.append(box("left",focus,actionButtons(t)),pane);
@@ -353,7 +407,7 @@ function render(message=""){
 function start(data){
  snapshot=data;day=data.day||offline?.day||dateKey(new Date());
  $("date").textContent=fmt(noon(day),{weekday:"long",day:"numeric",month:"long",year:"numeric"});
- const mode=btn(mac?"På din Mac":local?"Lokal dagsplan":"Privat oversigt","",sources);
+ const mode=btn(mac?"På din Mac":local?"Kun i denne browser":"Privat oversigt","",sources);
  mode.id="mode";mode.setAttribute("aria-label","Se hvilke kilder der er tjekket");$("mode").replaceWith(mode);
  $("asof").textContent="Status fra "+clock(data.asOf);
  $("warn").hidden=true;
@@ -377,11 +431,21 @@ function start(data){
  }else canSave=true;
  render();
 }
+function checkDay(){
+ if(!snapshot||busy||document.hidden||$("dialog").open||today()===displayDay)return;
+ if(today()>day){$("mode").classList.add("old");warn("Ældre dagsplan. Tjek den nyeste status, før du handler på en frist.")}
+ if(tab==="now")active=null;
+ render();
+}
+window.addEventListener("focus",checkDay);
+document.addEventListener("visibilitychange",checkDay);
+$("dialog").addEventListener("close",checkDay);
+window.setInterval(checkDay,60000);
 function clearPrivate(){
  if($("free-question"))$("free-question").value="";
  $("free-ask")?.remove();
  closeDialog();$("body").replaceChildren();$("nav").replaceChildren();$("warn").hidden=true;$("warn").replaceChildren();
- $("work").replaceChildren();$("undo").hidden=true;$("result").textContent="";$("greet").textContent="Min dag";$("date").textContent="SelfcastPro";
+ $("work").replaceChildren();$("undo").hidden=true;errorLine("");$("greet").textContent="Min dag";$("date").textContent="SelfcastPro";
  const stamp=el("span");stamp.id="mode";$("mode").replaceWith(stamp);$("asof").textContent="";
  snapshot=null;active=null;tab="now";history=[];changes=Object.create(null);version=0;canSave=false;
 }
